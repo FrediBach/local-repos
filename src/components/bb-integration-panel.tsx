@@ -33,7 +33,8 @@ export function BbIntegrationPanel({ rootPath, onWorkingChange }: { rootPath?: s
   const [error, setError] = useState('')
   const [changes, setChanges] = useState<string[]>()
   const mounted = useRef(true)
-  useEffect(() => () => { mounted.current = false }, [])
+  // Set on every mount: StrictMode remounts components after a simulated unmount.
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
 
   const refresh = useCallback(async () => {
     setLoadError('')

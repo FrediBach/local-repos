@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { StrictMode } from 'react'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { BbIntegrationStatus } from '@/types'
@@ -72,4 +73,11 @@ it('explains that setup needs the local helper', () => {
   render(<BbIntegrationPanel />)
   expect(screen.getByText(/Connect a folder through the local helper/)).toBeTruthy()
   expect(api.readBbIntegration).not.toHaveBeenCalled()
+})
+
+it('shows the status under StrictMode remounting', async () => {
+  api.readBbIntegration.mockResolvedValue(status())
+  render(<StrictMode><BbIntegrationPanel rootPath={root} /></StrictMode>)
+  expect(await screen.findByRole('list', { name: 'bb setup checklist' })).toBeTruthy()
+  expect(screen.queryByText('Checking bb…')).toBeNull()
 })
