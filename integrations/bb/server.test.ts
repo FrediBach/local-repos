@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { experimental_BbHttpError } from '@get-bb/plugin-sdk'
 import { createFakePluginHost, makeHostResponse, type ExperimentalFakeHostRpcCall } from '@get-bb/plugin-sdk/testing'
-import plugin from './server.js'
+import plugin, { actionCall, readCall } from './server.js'
 import type { ViewResult } from './contract.js'
 
 const readAt = '2026-12-02T10:00:00.000Z'
@@ -74,5 +74,52 @@ describe('server entry', () => {
   it('rejects non-loopback helper URLs in settings', async () => {
     const host = await setup(() => ({ state: 'online' }))
     await expect(host.harness.behavior.setSettings({ helperUrl: 'http://10.0.0.5:4318' })).rejects.toThrow(/loopback/)
+  })
+})
+
+describe('panel actions', () => {
+  const projectId = 'a1b2c3d4e5f6a7b8c9d0'
+  const planId = 'plan_00000000-0000-0000-0000-000000000002'
+
+  it('maps each panel intent to exactly one MCP tool with a fresh request ID', () => {
+    const [name, args] = actionCall(projectId, { type: 'check', check: 'audit' })
+    expect([name, args]).toEqual(['run_check', { projectId, check: 'audit', requestId: expect.stringMatching(/^bb-/) }])
+    expect(actionCall(projectId, { type: 'check', check: 'audit' })[1].requestId).not.toBe(args.requestId)
+    expect(actionCall(projectId, { type: 'check', check: 'remoteActivity' })[0]).toBe('check_remote_activity')
+    expect(actionCall(projectId, { type: 'dev-stop', processGeneration: 'proc_00000000-0000-0000-0000-000000000003' })).toEqual(['stop_dev_server', expect.objectContaining({ processGeneration: 'proc_00000000-0000-0000-0000-000000000003' })])
+    expect(actionCall(projectId, { type: 'prepare', kind: 'package-update', level: 'minor' })).toEqual(['prepare_package_update', expect.objectContaining({ level: 'minor' })])
+    expect(actionCall(projectId, { type: 'apply', kind: 'dependency-cleanup', planId })).toEqual(['delete_node_modules', { planId, requestId: expect.any(String), confirm: true }])
+    expect(actionCall(projectId, { type: 'apply', kind: 'vulnerability-fix', planId })[0]).toBe('apply_vulnerability_fix')
+    expect(readCall(projectId, { type: 'report', kind: 'storage' })).toEqual(['get_report', { projectId, kind: 'storage' }])
+    expect(readCall(projectId, { type: 'report', kind: 'audit', cursor: 'c1' })).toEqual(['get_report', { projectId, kind: 'audit', limit: 25, cursor: 'c1' }])
+  })
+
+  it('rejects malformed intents at the RPC boundary', async () => {
+    const host = await setup(() => ({ ok: true, data: null }))
+    await expect(host.harness.behavior.callRpc('act', { environmentId: 'env_local', projectId, action: { type: 'shell', command: 'rm -rf /' } })).rejects.toThrow()
+    await expect(host.harness.behavior.callRpc('act', { environmentId: 'env_local', projectId: '../x', action: { type: 'dev-start' } })).rejects.toThrow()
+    expect(host.harness.inspection.experimental_hostRpcCalls).toEqual([])
+  })
+
+  it('starts operations on the owning machine and returns results once finished', async () => {
+    const op = { operationId: 'op_00000000-0000-0000-0000-000000000001', state: 'succeeded', finishedAt: readAt, resultAvailable: true }
+    const host = await setup(call => {
+      const { name } = call.input as { name: string }
+      if (name === 'run_check' || name === 'get_operation' || name === 'cancel_operation') return { ok: true, data: op }
+      if (name === 'get_operation_result') return { ok: true, data: { operation: op, rows: { items: [{ kind: 'check' }] } } }
+      return { ok: false, code: 'UNEXPECTED', message: name }
+    })
+    expect(await host.harness.behavior.callRpc('act', { environmentId: 'env_remote', projectId, action: { type: 'check', check: 'storage' } })).toEqual({ ok: true, data: op })
+    expect(host.harness.inspection.experimental_hostRpcCalls[0]).toMatchObject({ method: 'tool', hostId: 'host_b', input: { name: 'run_check', args: { projectId, check: 'storage' } } })
+    expect(await host.harness.behavior.callRpc('operation', { environmentId: 'env_remote', operationId: op.operationId })).toEqual({ ok: true, operation: op, rows: { items: [{ kind: 'check' }] } })
+    await host.harness.behavior.callRpc('operation', { environmentId: 'env_remote', operationId: op.operationId, cancel: true })
+    expect(host.harness.inspection.experimental_hostRpcCalls.map(call => (call.input as { name: string }).name)).toEqual(['run_check', 'get_operation', 'get_operation_result', 'cancel_operation', 'get_operation_result'])
+  })
+
+  it('reports unreachable machines and missing workspaces as refusals', async () => {
+    const host = await setup(() => { throw new Error('offline') })
+    expect(await host.harness.behavior.callRpc('read', { environmentId: 'env_local', projectId, read: { type: 'readme' } })).toEqual({ ok: false, code: 'HOST_UNAVAILABLE', message: expect.any(String) })
+    expect(await host.harness.behavior.callRpc('act', { environmentId: 'env_empty', projectId, action: { type: 'dev-start' } })).toMatchObject({ ok: false, code: 'NO_WORKSPACE' })
+    expect(await host.harness.behavior.callRpc('preview', { environmentId: 'env_local', projectId })).toEqual({})
   })
 })

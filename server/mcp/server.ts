@@ -117,6 +117,18 @@ export function createReadServer(application: HelperApplication, principal: Prin
       return [{ kind: 'preview', projectId: args.projectId, capturedAt: preview?.capturedAt, source: preview?.source, ...(principal.discloseContent && principal.capabilities.includes('read') ? { resource: `local-repos://v1/projects/${args.projectId}/preview` } : {}) }]
     })
   }, true, true)
+  tool('get_remote_activity', 'read', z.strictObject(project), s.remoteActivity, 'Read cached public issue and pull/merge request counts for the project origin. Never contacts GitHub or GitLab.', args => index.remoteActivity(principal, args.projectId))
+  tool('check_remote_activity', 'analysis', z.strictObject({ ...project, requestId: s.requestId }), s.operation, 'Count open issues and pull or merge requests for a public GitHub.com or GitLab.com origin. Requires network permission; sends no credentials and never fetches repository content. Poll the operation.', args => {
+    requireCapability(principal, 'network')
+    index.entry(principal, args.projectId)
+    return application.operations.admit(principal.id, args.requestId, 'remote-activity', { projectId: args.projectId }, [args.projectId], async context => {
+      requireCapability(principal, 'network')
+      await index.checkedEntry(principal, args.projectId)
+      await application.readReport(args.projectId, 'remoteActivity', () => application.runtime.remoteActivity(args.projectId, context.progress), context.operationId)
+      application.revision++
+      return [{ kind: 'remote-activity', projectId: args.projectId, ...index.remoteActivity(principal, args.projectId) }]
+    })
+  }, true, true)
   const statusCapability = principal.capabilities.includes('read') ? 'read' : 'development'
   tool('get_dev_status', statusCapability, z.strictObject(project), s.devStatus, 'Read helper-owned dev process status, loopback URL and stable process generation. Recorded ownership remains readable after the directory moves. Does not start code.', args => {
     index.processEntry(principal, args.projectId)

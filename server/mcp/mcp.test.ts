@@ -337,7 +337,7 @@ describe('authenticated MCP read release', () => {
     await project('alpha'); await project('beta')
     const client = await connect(modern)
     const catalog = await client.listTools()
-    expect(catalog.tools.length).toBe(19)
+    expect(catalog.tools.length).toBe(20)
     expect(catalog.tools.every(tool => !!tool.outputSchema && tool.inputSchema.additionalProperties === false)).toBe(true)
     expect(catalog.tools.some(tool => /run_check|start_dev|apply_/.test(tool.name))).toBe(false)
     const roots = await call(client, 'list_roots')
@@ -388,6 +388,32 @@ describe('authenticated MCP read release', () => {
     expect((await call(client, 'resolve_path', { path: 'alpha' })).error?.code).toBe('INVALID_ARGUMENT')
     const other = await connect(true, otherToken)
     expect((await call(other, 'resolve_path', { path: alpha })).error?.code).toBe('PATH_OUTSIDE_ROOTS')
+  })
+  it('checks and reads public issue and pull request counts', async () => {
+    const folder = await project('remote')
+    const client = await connect()
+    await scan(client)
+    const id = (await call(client, 'resolve_path', { path: folder })).data.projectId as string
+    expect((await call(client, 'get_remote_activity', { projectId: id })).data).toEqual({ available: false, issues: 0, pullRequests: 0 })
+    expect((await client.listTools()).tools.map(tool => tool.name)).not.toContain('local_repos_check_remote_activity')
+
+    policy.clients[0].principal.capabilities = ['read', 'discovery', 'git', 'analysis']
+    const analysis = await connect()
+    expect((await call(analysis, 'check_remote_activity', { projectId: id, requestId: 'remote-no-network' })).error?.code).toBe('CAPABILITY_DISABLED')
+
+    policy.clients[0].principal.capabilities = ['read', 'discovery', 'git', 'analysis', 'network']
+    const networked = await connect()
+    vi.spyOn(helper.application.runtime, 'remoteActivity').mockImplementation(async projectId => {
+      const report = { repository: 'https://github.com/team/remote', scannedAt: '2026-12-02T10:00:00.000Z', issues: [1, 2, 3], pullRequests: [7] }
+      helper.registry.lookup(projectId).project.remoteActivity = report
+      return report
+    })
+    const accepted = await call(networked, 'check_remote_activity', { projectId: id, requestId: 'remote-1' })
+    expect(accepted.outcome).toBe('accepted')
+    expect((await waitOperation(networked, accepted.data.operationId)).state).toBe('succeeded')
+    const result = await call(networked, 'get_operation_result', { operationId: accepted.data.operationId })
+    expect(result.data.rows.items[0]).toMatchObject({ kind: 'remote-activity', projectId: id, issues: 3, pullRequests: 1 })
+    expect((await call(networked, 'get_remote_activity', { projectId: id })).data).toMatchObject({ available: true, repository: 'https://github.com/team/remote', issues: 3, pullRequests: 1, lastAttempt: { status: 'succeeded' } })
   })
   it('isolates roots, guessed IDs, resources and operation handles across clients', async () => {
     await project('public'); await project('secret', privateRoot)
@@ -579,7 +605,7 @@ describe('authenticated MCP read release', () => {
     await client.connect(transport)
     const info = await call(client, 'get_server_info')
     expect(info.data.helperInstanceId).toBe(helper.application.helperInstanceId)
-    expect((await client.listTools()).tools.length).toBe(19)
+    expect((await client.listTools()).tools.length).toBe(20)
     expect(diagnostics).toBe('')
   })
 })

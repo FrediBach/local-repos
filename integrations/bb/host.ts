@@ -3,7 +3,7 @@
 import { experimental_defineHostEntry } from '@get-bb/plugin-sdk/host'
 import { hostContract } from './contract.js'
 import { detectHelper } from './host/detect.js'
-import { connectionView, disposeSessions, projectView } from './host/view.js'
+import { callTool, connectionView, disposeSessions, previewImage, projectView } from './host/view.js'
 
 export default experimental_defineHostEntry({
   contract: hostContract,
@@ -11,6 +11,8 @@ export default experimental_defineHostEntry({
     detect: ({ helperUrl }) => detectHelper(helperUrl),
     projectView: ({ helperUrl, credentialFile, path }) => projectView(helperUrl, credentialFile, path),
     connection: ({ helperUrl, credentialFile }) => connectionView(helperUrl, credentialFile),
+    tool: ({ helperUrl, credentialFile, name, args }) => callTool(helperUrl, credentialFile, name, args),
+    preview: ({ helperUrl, credentialFile, projectId }) => previewImage(helperUrl, credentialFile, projectId),
   },
   dispose: () => { disposeSessions() },
 })

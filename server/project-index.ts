@@ -237,6 +237,12 @@ export class ProjectIndex {
     while (Buffer.byteLength(JSON.stringify({ data: chunk.text, content: JSON.stringify(chunk.text) })) > 110 * 1024) chunk = utf8Chunk(text, offset, Math.max(4, Math.floor(Buffer.byteLength(chunk.text) / 2)))
     return { text: chunk.text, contentRevision, nextCursor: chunk.end < chunk.total ? this.cursors.encode(binding, chunk.end) : null, truncated: chunk.end < chunk.total, sourceTimestamp: p.scannedAt, available: p.readme !== undefined }
   }
+  remoteActivity(principal: Principal, projectId: string): z.infer<typeof s.remoteActivity> {
+    const project = this.entry(principal, projectId).project
+    const report = project.remoteActivity
+    const attempt = this.reportState(project, 'remoteActivity').lastAttempt
+    return clean({ available: !!report, ...(report ? { repository: report.repository, scannedAt: report.scannedAt } : {}), issues: report?.issues.length ?? 0, pullRequests: report?.pullRequests.length ?? 0, ...(attempt ? { lastAttempt: { status: attempt.status, at: attempt.at } } : {}) }, principal)
+  }
   report(principal: Principal, projectId: string, kind: s.ReportKind, query: PageQuery) {
     const entry = this.entry(principal, projectId)
     if (kind !== 'storage' && !principal.roots.some(root => isWithin(root.directory, entry.workspaceDirectory ?? entry.directory))) throw new McpFailure('ROOT_NOT_ALLOWED', 'This report requires permission for the package workspace.')

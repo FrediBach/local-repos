@@ -69,6 +69,12 @@ export const maintenanceResult = z.object({
   invalidatedReports: z.array(z.object({ projectId: id, kinds: z.array(reportKind) })),
   storage: storage.optional(), unknowns: z.array(text), followUpAudit: z.literal('not-run'),
 })
+/** Cached public issue and pull/merge request counts for a project origin. */
+export const remoteActivity = z.object({
+  available: z.boolean(), repository: text.optional(), scannedAt: text.optional(),
+  issues: z.number().int().nonnegative(), pullRequests: z.number().int().nonnegative(),
+  lastAttempt: z.object({ status: z.enum(['running', 'succeeded', 'failed', 'cancelled']), at: text }).optional(),
+})
 export const operationRow = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('maintenance-plan'), plan: maintenancePlan }),
   maintenanceResult,
@@ -76,6 +82,7 @@ export const operationRow = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('check'), projectId: id, check: reportKind, report: reportSummary, resource: text }),
   z.object({ kind: z.literal('preview'), projectId: id, capturedAt: text.optional(), source: text.optional(), resource: text.optional() }),
   z.object({ kind: z.literal('scan'), root: rootSummary }),
+  remoteActivity.extend({ kind: z.literal('remote-activity'), projectId: id }),
   z.object({ kind: z.literal('repository'), projectId: id, repositoryId: text.optional(), coverage: z.enum(['complete', 'partial']).optional(), available: z.boolean(), shallow: z.boolean(), commits: z.number(), error: text.optional() }),
   commit.extend({ kind: z.literal('commit'), projectId: id, repositoryId: text.optional(), branches: z.array(branch) }),
   z.object({ kind: z.literal('cancelled'), remaining: z.number() }),

@@ -1,13 +1,17 @@
-import { useEffect, type ReactNode } from 'react'
+import { useCallback, useEffect, type ReactNode } from 'react'
 import {
   definePluginApp,
+  experimental_showErrorToast,
+  experimental_useActiveComposer,
   experimental_useCodeTheme,
   experimental_useRpcQuery,
   useBbNavigate,
+  useSdk,
   useSettings,
   type ExperimentalThreadTabProps,
 } from '@get-bb/plugin-sdk/app'
 import { rpcContract } from './contract.js'
+import { PanelProvider, usePanelController } from './ui/controller.js'
 import { Panel, StateNotice } from './ui/panel.js'
 import './ui/tokens.css'
 import './app.css'
@@ -33,14 +37,55 @@ function useLiveRefresh(refetch: () => Promise<void>, enabled: boolean) {
   }, [refetch, enabled])
 }
 
-export function LocalReposTab({ environment }: ExperimentalThreadTabProps) {
+/** `npm run <script>` and its equivalents, as argv so script names never reach a shell. */
+export function scriptArgv(packageManager: string | undefined, name: string) {
+  const manager = packageManager === 'pnpm' || packageManager === 'yarn' || packageManager === 'bun' ? packageManager : 'npm'
+  return [manager, 'run', name]
+}
+
+export function LocalReposTab({ environment, threadId }: ExperimentalThreadTabProps) {
   const environmentId = environment?.id ?? ''
   const query = experimental_useRpcQuery({ contract: rpcContract, method: 'projectView', input: { environmentId }, enabled: !!environment })
   const navigate = useBbNavigate()
+  const sdk = useSdk()
+  const composer = experimental_useActiveComposer()
   useLiveRefresh(query.refetch, !!environment)
   const uiUrl = query.data?.uiUrl
+  const project = query.data?.result?.state === 'ready' ? query.data.result.project : undefined
+  const helper = query.data?.result?.helper
+  const packageManager = project?.packageManager
+  const refetch = query.refetch
+
+  const runScript = useCallback((name: string) => {
+    if (!environment) return
+    void (async () => {
+      try {
+        const terminal = await sdk.terminals.create({ scope: { kind: 'environment', environmentId: environment.id }, cols: 120, rows: 32, title: name, start: { mode: 'argv', argv: scriptArgv(packageManager, name) } })
+        await navigate.experimental_openTerminal({ terminalId: terminal.id })
+      } catch (error) {
+        experimental_showErrorToast({ error, fallbackMessage: `Could not run ${name} in a terminal.` })
+      }
+    })()
+  }, [environment, sdk, navigate, packageManager])
+
+  const askAgent = useCallback((prompt: string) => {
+    composer?.insert(prompt, { at: 'end', block: true })
+    composer?.focus()
+  }, [composer])
+
+  const controller = usePanelController({
+    environmentId,
+    projectId: project?.id ?? '',
+    tools: helper?.tools ?? [],
+    supportedChecks: helper?.supportedChecks ?? [],
+    onFinished: useCallback(() => { void refetch() }, [refetch]),
+    runScript: environment ? runScript : undefined,
+    askAgent: composer && threadId ? askAgent : undefined,
+  })
+
   return (
     <LocalReposRoot label="Local Repos" scroll>
+      <PanelProvider value={controller}>
       <Panel
         workspace={environment ? query.data?.workspace : 'no-workspace'}
         result={query.data?.result}
@@ -50,6 +95,7 @@ export function LocalReposTab({ environment }: ExperimentalThreadTabProps) {
         onRefresh={() => void query.refetch()}
         onOpenInLocalRepos={uiUrl ? id => { navigate.openUrl(`${new URL(uiUrl).origin}/?project=${id}`) } : undefined}
       />
+      </PanelProvider>
     </LocalReposRoot>
   )
 }

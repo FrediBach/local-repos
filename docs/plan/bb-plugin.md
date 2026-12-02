@@ -1,6 +1,7 @@
 # bb plugin plan
 
-Status: phases 0–2 implemented on 2026-12-02: `resolve_path`, `/?project=<id>` links,
+Status: phases 0–3 implemented on 2026-12-02. Phase 3 adds actions,
+`check_remote_activity`, and access levels in setup. Phases 0–2: `resolve_path`, `/?project=<id>` links,
 and the read-only tab with detection, the connection check, worktree fallback, and
 Local Repos styling. They are not yet verified in a running bb. Actions (phase 3)
 and later phases remain planned. One-click setup from **Settings → Integrations** replaces

@@ -10,7 +10,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
-import { connectionView, disposeSessions, mainCheckout, projectView } from './view.js'
+import { callTool, connectionView, disposeSessions, mainCheckout, previewImage, projectView } from './view.js'
 
 const exec = promisify(execFile)
 const repoRoot = fileURLToPath(new URL('../../../', import.meta.url))
@@ -106,6 +106,34 @@ describe.skipIf(!available)('host view against a real helper', () => {
     expect(view.state).toBe('ready')
     expect(view.project!.git?.recentCommits ?? []).toEqual([])
     expect(view.project!.git?.unpushedCommits).toBeUndefined()
+  })
+
+  it('runs operations with full grants and refuses what the grant leaves out', async () => {
+    await start(true, ['read', 'discovery', 'git', 'analysis', 'network', 'project-execution', 'preview', 'development', 'maintenance'])
+    await helper.application.scan(root, () => {}, root)
+    const before = await projectView(helperUrl, credentialFile, app)
+    const projectId = before.project!.id
+    expect(before.helper!.tools).toEqual(expect.arrayContaining(['run_check', 'check_remote_activity', 'start_dev_server', 'prepare_package_update', 'get_remote_activity']))
+    // Applying needs an explicit maintenance automation grant.
+    expect(before.helper!.tools).not.toContain('apply_package_update')
+    expect(before.project!.remoteActivity).toMatchObject({ available: false })
+
+    const started = await callTool(helperUrl, credentialFile, 'run_check', { projectId, check: 'storage', requestId: 'bb-test-storage' })
+    expect(started).toMatchObject({ ok: true, data: { state: expect.stringMatching(/queued|running|succeeded/) } })
+    const operationId = (started as { data: { operationId: string } }).data.operationId
+    let finished: { state?: string; finishedAt?: string } = {}
+    for (let attempt = 0; attempt < 100 && !finished.finishedAt; attempt++) {
+      const polled = await callTool(helperUrl, credentialFile, 'get_operation', { operationId })
+      finished = (polled as { data: typeof finished }).data
+      if (!finished.finishedAt) await new Promise(resolve => setTimeout(resolve, 50))
+    }
+    expect(finished.state).toBe('succeeded')
+    const after = await projectView(helperUrl, credentialFile, app)
+    expect(after.project!.reports.find(row => row.kind === 'storage')).toMatchObject({ availability: 'available', headline: expect.any(String) })
+
+    expect(await callTool(helperUrl, credentialFile, 'apply_package_update', { planId: 'plan_00000000-0000-0000-0000-000000000000', requestId: 'x' })).toMatchObject({ ok: false })
+    expect(await callTool(helperUrl, credentialFile, 'scan_root' as never, {})).toMatchObject({ ok: false, code: 'TOOL_NOT_ALLOWED' })
+    expect(await previewImage(helperUrl, credentialFile, projectId)).toEqual({})
   })
 
   it('finds the main checkout of a linked worktree only', async () => {

@@ -111,8 +111,8 @@ export function originUrl(origin?: string): string | undefined {
 }
 
 export const readBbIntegration = () => api<BbIntegrationStatus>('/integrations/bb')
-export async function setupBbIntegration(rootPath: string, onProgress?: ScanProgressReporter) {
-  const run = () => api<BbIntegrationSetupResult>('/integrations/bb/setup', { rootPath }, false, onProgress)
+export async function setupBbIntegration(rootPath: string, access: 'read' | 'full', onProgress?: ScanProgressReporter) {
+  const run = () => api<BbIntegrationSetupResult>('/integrations/bb/setup', { rootPath, access }, false, onProgress)
   try { return await run() }
   catch (error) {
     // A restarted helper has forgotten the connected folder: register it once, then retry.

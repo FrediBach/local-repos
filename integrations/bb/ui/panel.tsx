@@ -1,11 +1,14 @@
-import type { ReactNode } from 'react'
-import { UrlLink } from '@get-bb/plugin-sdk/app'
+import { useEffect, useState, type ReactNode } from 'react'
+import { Markdown, UrlLink } from '@get-bb/plugin-sdk/app'
 import {
-  AlertTriangle, CircleDot, ExternalLink, FolderSearch, GitBranch, GitCommitHorizontal, KeyRound, Loader2, Play, PlugZap,
-  RefreshCw, ScrollText, ShieldAlert, Upload,
+  AlertTriangle, BookOpen, Bot, Camera, ChevronRight, CircleDot, ExternalLink, FolderSearch, GitBranch, GitCommitHorizontal, GitPullRequest, KeyRound,
+  Loader2, Package, Play, PlugZap, RefreshCw, ScrollText, ShieldAlert, Square, Terminal, Trash2, Upload, Wrench, X,
 } from 'lucide-react'
-import type { ProjectView, ReportRow, ViewResult } from '../contract.js'
+import type { z } from 'zod'
+import type { PanelRead, ProjectView, ReportRow, ViewResult } from '../contract.js'
+import { usePanel } from './controller.js'
 import { relativeTime, REPORT_LABELS, reportStatus } from './format.js'
+import * as s from './schemas.js'
 
 export type Workspace = 'ready' | 'no-workspace' | 'host-unavailable'
 
@@ -19,14 +22,20 @@ export interface PanelProps {
   onOpenInLocalRepos?: (projectId: string) => void
 }
 
+const iconProps = { size: 16, className: 'lr-icon', 'aria-hidden': true } as const
+const small = { size: 14, 'aria-hidden': true } as const
+
 function Badge({ tone, children }: { tone: string; children: ReactNode }) {
   return <span className={`lr-badge lr-tone-${tone}`}>{children}</span>
 }
 
-function Section({ title, icon, count, children }: { title: string; icon: ReactNode; count?: string; children: ReactNode }) {
+function Section({ title, icon, count, actions, children }: { title: string; icon: ReactNode; count?: string; actions?: ReactNode; children: ReactNode }) {
   return (
     <section className="lr-card" aria-label={title}>
-      <h3 className="lr-section-title"><span>{icon}{title}</span>{count && <span className="lr-count">{count}</span>}</h3>
+      <div className="lr-section-title">
+        <h3><span>{icon}{title}</span></h3>
+        {(count || actions) && <span className="lr-section-actions">{count && <span className="lr-count">{count}</span>}{actions}</span>}
+      </div>
       {children}
     </section>
   )
@@ -41,7 +50,47 @@ function Notice({ icon, title, children }: { icon: ReactNode; title: string; chi
   )
 }
 
-const iconProps = { size: 16, className: 'lr-icon', 'aria-hidden': true } as const
+/** A button that starts Local Repos work; disabled while another operation runs. */
+function Action({ icon, children, onClick, label, variant = 'outline' }: { icon?: ReactNode; children?: ReactNode; onClick: () => void; label?: string; variant?: 'outline' | 'ghost' | 'primary' }) {
+  const ctl = usePanel()
+  return (
+    <button type="button" className={`lr-button lr-button-${variant}${children ? '' : ' lr-button-icon'}`} onClick={onClick} disabled={!!ctl?.activity} aria-label={label} title={label}>
+      {icon}{children}
+    </button>
+  )
+}
+
+function AskAgent({ label, prompt }: { label: string; prompt: string }) {
+  const ctl = usePanel()
+  if (!ctl?.askAgent) return null
+  return <button type="button" className="lr-button lr-button-ghost lr-button-icon" aria-label={label} title="Ask the agent" onClick={() => ctl.askAgent!(prompt)}><Bot {...small} /></button>
+}
+
+/** Read from Local Repos the first time a disclosure opens. */
+function Disclosure<T extends z.ZodType>({ summary, request, schema, children }: { summary: ReactNode; request: PanelRead; schema: T; children: (value: z.infer<T>, reload: () => void) => ReactNode }) {
+  const ctl = usePanel()
+  const [state, setState] = useState<{ value?: z.infer<T>; error?: string; loading?: boolean }>({})
+  const [open, setOpen] = useState(false)
+  if (!ctl) return null
+  const fetchValue = () => {
+    setState(current => ({ ...current, loading: true, error: undefined }))
+    ctl.read(request, schema).then(value => setState({ value }), error => setState({ error: error instanceof Error ? error.message : 'Could not load.' }))
+  }
+  return (
+    <details className="lr-details" onToggle={event => {
+      const next = (event.currentTarget as HTMLDetailsElement).open
+      setOpen(next)
+      if (next && state.value === undefined && !state.loading) fetchValue()
+    }}>
+      <summary><ChevronRight size={14} className="lr-chevron" aria-hidden />{summary}</summary>
+      {open && <div className="lr-details-body">
+        {state.loading && <p className="lr-muted" role="status"><Loader2 size={14} className="lr-spin" aria-hidden /> Loading…</p>}
+        {state.error && <p className="lr-error" role="alert">{state.error}</p>}
+        {state.value !== undefined && !state.loading && children(state.value, fetchValue)}
+      </div>}
+    </details>
+  )
+}
 
 /** Setup and connection messages, one per state that is not `ready`. */
 export function StateNotice({ workspace, result }: Pick<PanelProps, 'workspace' | 'result'>) {
@@ -49,15 +98,16 @@ export function StateNotice({ workspace, result }: Pick<PanelProps, 'workspace' 
   if (workspace === 'host-unavailable') return <Notice icon={<PlugZap {...iconProps} />} title="Machine unavailable"><p>The machine running this thread did not answer. It may be offline or asleep.</p></Notice>
   if (!result) return null
   const message = result.message && <p>{result.message}</p>
+  const setup = <p>In Local Repos, open <strong>Settings → Integrations</strong> and choose <strong>Set up bb</strong>.</p>
   switch (result.state) {
     case 'helper-offline':
       return <Notice icon={<PlugZap {...iconProps} />} title="Local Repos is not running"><p>Start it on this machine with <code>npm run app</code> in your Local Repos checkout.</p></Notice>
     case 'not-local-repos':
       return <Notice icon={<AlertTriangle {...iconProps} />} title="Unexpected service on the helper port">{message}<p>Check the Helper URL in this plugin's settings.</p></Notice>
     case 'mcp-disabled':
-      return <Notice icon={<KeyRound {...iconProps} />} title="Finish setup in Local Repos"><p>In Local Repos, open <strong>Settings → Integrations</strong> and choose <strong>Set up bb</strong>.</p></Notice>
+      return <Notice icon={<KeyRound {...iconProps} />} title="Finish setup in Local Repos">{setup}</Notice>
     case 'no-credential':
-      return <Notice icon={<KeyRound {...iconProps} />} title="Credential needed">{message}<p>In Local Repos, open <strong>Settings → Integrations</strong> and choose <strong>Set up bb</strong>.</p></Notice>
+      return <Notice icon={<KeyRound {...iconProps} />} title="Credential needed">{message}{setup}</Notice>
     case 'unauthorized':
       return <Notice icon={<KeyRound {...iconProps} />} title="Credential rejected">{message}</Notice>
     case 'outside-roots':
@@ -73,92 +123,113 @@ export function StateNotice({ workspace, result }: Pick<PanelProps, 'workspace' 
   }
 }
 
+function PreviewImage({ project }: { project: ProjectView }) {
+  const ctl = usePanel()
+  const [src, setSrc] = useState<string>()
+  const loadPreview = ctl?.loadPreview
+  const capturedAt = project.preview?.capturedAt
+  useEffect(() => {
+    if (!loadPreview || !capturedAt) return
+    let live = true
+    loadPreview().then(image => { if (live && image.data) setSrc(`data:${image.mimeType ?? 'image/png'};base64,${image.data}`) }, () => {})
+    return () => { live = false }
+  }, [loadPreview, capturedAt])
+  return src ? <img className="lr-preview" src={src} alt={`Preview of ${project.name}`} /> : null
+}
+
 function ProjectHeader({ project, onOpen }: { project: ProjectView; onOpen?: (id: string) => void }) {
+  const ctl = usePanel()
   const match = project.match === 'main-checkout' ? 'Main checkout of this worktree' : project.match === 'inside' ? `Inside ${project.relativePath}` : project.relativePath
   return (
-    <header className="lr-card lr-card-body lr-header">
-      <div className="lr-title-row">
+    <header className="lr-card">
+      <PreviewImage project={project} />
+      <div className="lr-card-body lr-header">
         <div className="lr-brand"><span className="lr-brand-mark" aria-hidden><i /><i /><i /></span>
           <h2 className="lr-title" title={project.name}>{project.name}</h2>
           {project.version && <span className="lr-tag lr-mono">v{project.version}</span>}
         </div>
-        {onOpen && <button type="button" className="lr-button lr-button-outline" onClick={() => onOpen(project.id)}><ExternalLink size={14} aria-hidden />Open in Local Repos</button>}
+        {project.description && <p className="lr-description">{project.description}</p>}
+        <div className="lr-meta">
+          {(project.match !== 'exact' || project.relativePath !== project.name) && <span className="lr-mono" title={project.relativePath}>{match}</span>}
+          {project.worktreeRole && <Badge tone="info">{project.worktreeRole === 'main' ? 'Main worktree' : 'Linked worktree'}</Badge>}
+          {project.packageManager && <span>{project.packageManager}</span>}
+        </div>
+        {!!project.stack.length && <div className="lr-tags" aria-label="Stack">{project.stack.map(item => <span key={item} className="lr-tag">{item}</span>)}</div>}
+        <div className="lr-actions">
+          {onOpen && <button type="button" className="lr-button lr-button-outline" onClick={() => onOpen(project.id)}><ExternalLink {...small} />Open in Local Repos</button>}
+          {ctl?.can('capture_preview') && <Action icon={<Camera {...small} />} onClick={() => ctl.run({ type: 'preview', source: 'auto' }, 'Capturing preview')}>{project.preview ? 'Refresh preview' : 'Capture preview'}</Action>}
+        </div>
       </div>
-      {project.description && <p className="lr-description">{project.description}</p>}
-      <div className="lr-meta">
-        {(project.match !== 'exact' || project.relativePath !== project.name) && <span className="lr-mono" title={project.relativePath}>{match}</span>}
-        {project.worktreeRole && <Badge tone="info">{project.worktreeRole === 'main' ? 'Main worktree' : 'Linked worktree'}</Badge>}
-        {project.packageManager && <span>{project.packageManager}</span>}
-      </div>
-      {!!project.stack.length && <div className="lr-tags" aria-label="Stack">{project.stack.map(item => <span key={item} className="lr-tag">{item}</span>)}</div>}
     </header>
   )
 }
 
-function GitSection({ project }: { project: ProjectView }) {
-  const git = project.git
-  if (!git) return null
-  const pushLabel = git.unpushedCommits === undefined ? 'Unknown' : !git.hasOrigin ? 'No origin' : !git.originRefsKnown ? 'Origin not fetched' : git.unpushedCommits === 0 ? 'Up to date' : `${git.unpushedCommits} to push`
-  const pushTone = git.unpushedCommits ? 'warning' : git.unpushedCommits === 0 && git.originRefsKnown ? 'good' : 'neutral'
+/** Plans are single-use and expire after ten minutes. */
+function expiry(expiresAt: string, now = Date.now()) {
+  const minutes = Math.round((Date.parse(expiresAt) - now) / 60_000)
+  return Number.isFinite(minutes) ? minutes > 0 ? `The plan expires in ${minutes} min.` : 'The plan has expired; prepare it again.' : ''
+}
+
+const applyTool = { 'package-update': 'apply_package_update', 'vulnerability-fix': 'apply_vulnerability_fix', 'dependency-cleanup': 'delete_node_modules' } as const
+
+function PlanReview() {
+  const ctl = usePanel()
+  const plan = ctl?.plan
+  if (!ctl || !plan) return null
+  const canApply = ctl.can(applyTool[plan.kind])
+  const cleanup = plan.kind === 'dependency-cleanup'
+  const nothing = !cleanup && !plan.targets.length
+  const title = nothing ? 'Nothing to change' : cleanup ? 'Delete node_modules?' : plan.kind === 'vulnerability-fix' ? 'Apply this vulnerability fix?' : `Apply ${plan.level ?? ''} updates?`
   return (
-    <Section title="Git" icon={<GitBranch {...iconProps} />}>
-      <div className="lr-stats">
-        <div className="lr-stat"><span className="lr-stat-label">Branch</span><span className="lr-stat-value lr-mono" title={git.branch}><span className="lr-branch-dot" aria-hidden />{git.branch ?? 'Detached'}</span></div>
-        <div className="lr-stat"><span className="lr-stat-label">Working tree</span><span className="lr-stat-value">{git.dirty === undefined ? 'Unknown' : <Badge tone={git.dirty ? 'warning' : 'good'}>{git.dirty ? 'Uncommitted changes' : 'Clean'}</Badge>}</span></div>
-        <div className="lr-stat"><span className="lr-stat-label">Push status</span><span className="lr-stat-value"><Badge tone={pushTone}><Upload size={12} aria-hidden />{pushLabel}</Badge></span></div>
+    <section className="lr-card lr-plan" aria-label="Review changes">
+      <div className="lr-card-body">
+        <h3 className="lr-plan-title">{title}</h3>
+        <p className="lr-muted">{plan.impact}</p>
+        {!!plan.targets.length && <ul className="lr-list lr-plan-list" aria-label="Packages to change">
+          {plan.targets.map(target => <li key={target.name} className="lr-row"><span className="lr-row-main"><span className="lr-row-title lr-mono">{target.name}</span></span><span className="lr-row-aside lr-mono">{target.from} → {target.to}</span></li>)}
+        </ul>}
+        {!!plan.skipped.length && <p className="lr-muted">Skipped: {plan.skipped.map(item => `${item.name} (${item.reason})`).join(', ')}</p>}
+        {plan.affectedProjectIds.length > 1 && <p className="lr-muted">Affects {plan.affectedProjectIds.length} projects in this package workspace.</p>}
+        <p className="lr-muted">{plan.preconditions} {expiry(plan.expiresAt)}</p>
+        {!nothing && !canApply && <p className="lr-error">Applying needs full control. In Local Repos, run <strong>Settings → Integrations → Set up bb</strong> with full control.</p>}
+        <div className="lr-actions">
+          {!nothing && canApply && <Action variant="primary" icon={cleanup ? <Trash2 {...small} /> : <Wrench {...small} />} onClick={() => ctl.run({ type: 'apply', kind: plan.kind, planId: plan.planId }, cleanup ? 'Deleting node_modules' : 'Applying package changes')}>{cleanup ? 'Delete node_modules' : 'Apply changes'}</Action>}
+          <button type="button" className="lr-button lr-button-ghost" onClick={ctl.discardPlan}>{nothing ? 'Close' : 'Cancel'}</button>
+        </div>
       </div>
-      {!!git.recentCommits.length && (
-        <ul className="lr-list" aria-label="Recent commits" style={{ borderTop: '1px solid var(--lr-border)' }}>
-          {git.recentCommits.map(commit => (
-            <li key={commit.hash} className="lr-row">
-              <GitCommitHorizontal {...iconProps} />
-              <span className="lr-row-main"><span className="lr-row-title" title={commit.message}>{commit.message}</span><span className="lr-row-detail">{commit.author} · {relativeTime(commit.committedAt)}</span></span>
-              <span className="lr-row-aside lr-mono">{commit.hash.slice(0, 7)}</span>
-            </li>
-          ))}
-        </ul>
-      )}
-    </Section>
+    </section>
   )
 }
 
-function DevSection({ project }: { project: ProjectView }) {
-  const dev = project.dev
-  if (!dev) return null
-  const tone = dev.status === 'running' ? 'good' : dev.status === 'starting' ? 'info' : dev.status === 'error' ? 'danger' : 'neutral'
-  const label = { running: 'Running', starting: 'Starting', error: 'Failed', stopped: 'Stopped' }[dev.status]
+function ActivityBar() {
+  const ctl = usePanel()
+  if (!ctl) return null
+  const { activity, notice } = ctl
+  const progress = activity?.operation?.progress
   return (
-    <Section title="Dev server" icon={<Play {...iconProps} />}>
-      <div className="lr-row">
-        <Badge tone={tone}><span className="lr-dot" aria-hidden />{label}</Badge>
-        {dev.url && <UrlLink className="lr-row-detail lr-mono" href={dev.url}>{dev.url}</UrlLink>}
-        {dev.error && <span className="lr-row-detail" title={dev.error}>{dev.error}</span>}
+    <>
+      <div aria-live="polite" className="lr-live">
+        {activity && (
+          <div className="lr-card lr-activity" role="status">
+            <Loader2 size={16} className="lr-spin lr-icon" aria-hidden />
+            <div className="lr-row-main">
+              <span className="lr-row-title">{activity.label}</span>
+              {progress && <span className="lr-row-detail">{progress.phase}{progress.detail ? ` — ${progress.detail}` : ''}{progress.total ? ` (${progress.completed ?? 0}/${progress.total})` : ''}</span>}
+            </div>
+            {activity.operation && (activity.operation.cancelRequested
+              ? <span className="lr-row-detail">Stopping after the current step…</span>
+              : <button type="button" className="lr-button lr-button-ghost" onClick={ctl.cancel}>Cancel</button>)}
+          </div>
+        )}
+        {notice && (
+          <div className={`lr-card lr-activity lr-activity-${notice.tone}`} role={notice.tone === 'danger' ? 'alert' : 'status'}>
+            <span className="lr-row-main">{notice.text}</span>
+            <button type="button" className="lr-button lr-button-ghost lr-button-icon" aria-label="Dismiss" onClick={ctl.dismiss}><X {...small} /></button>
+          </div>
+        )}
       </div>
-    </Section>
-  )
-}
-
-function HealthRow({ row }: { row: ReportRow }) {
-  const status = reportStatus(row)
-  const age = row.availability === 'available' || row.availability === 'invalidated' ? relativeTime(row.measuredAt) : undefined
-  return (
-    <li className="lr-row">
-      <span className="lr-row-main">
-        <span className="lr-row-title">{REPORT_LABELS[row.kind]}</span>
-        {(age || row.invalidationReason) && <span className="lr-row-detail" title={row.invalidationReason}>{row.invalidationReason ?? `Checked ${age}`}</span>}
-      </span>
-      <span className="lr-row-aside"><Badge tone={status.tone}>{status.label}</Badge></span>
-    </li>
-  )
-}
-
-function HealthSection({ project }: { project: ProjectView }) {
-  const rows = project.reports.filter(row => row.availability !== 'unsupported')
-  if (!rows.length) return null
-  return (
-    <Section title="Health" icon={<CircleDot {...iconProps} />}>
-      <ul className="lr-list">{rows.map(row => <HealthRow key={row.kind} row={row} />)}</ul>
-    </Section>
+      <PlanReview />
+    </>
   )
 }
 
@@ -171,7 +242,10 @@ function FindingsSection({ project }: { project: ProjectView }) {
         {findings.items.map(item => (
           <li key={item.id} className="lr-row">
             <span className="lr-row-main"><span className="lr-row-title">{item.title}</span><span className="lr-row-detail" title={item.description}>{item.description}</span></span>
-            <span className="lr-row-aside"><Badge tone={item.priority === 'critical' ? 'danger' : 'warning'}>{item.priority}</Badge></span>
+            <span className="lr-row-aside">
+              <Badge tone={item.priority === 'critical' ? 'danger' : 'warning'}>{item.priority}</Badge>
+              <AskAgent label={`Ask the agent about ${item.title}`} prompt={`Local Repos reports for ${project.name}: ${item.title}. ${item.description}\nInvestigate and fix this in the current workspace, then run the relevant checks.`} />
+            </span>
           </li>
         ))}
       </ul>
@@ -180,7 +254,188 @@ function FindingsSection({ project }: { project: ProjectView }) {
   )
 }
 
+function GitSection({ project }: { project: ProjectView }) {
+  const ctl = usePanel()
+  const git = project.git
+  if (!git) return null
+  const pushLabel = git.unpushedCommits === undefined ? 'Unknown' : !git.hasOrigin ? 'No origin' : !git.originRefsKnown ? 'Origin not fetched' : git.unpushedCommits === 0 ? 'Up to date' : `${git.unpushedCommits} to push`
+  const pushTone = git.unpushedCommits ? 'warning' : git.unpushedCommits === 0 && git.originRefsKnown ? 'good' : 'neutral'
+  return (
+    <Section title="Git" icon={<GitBranch {...iconProps} />}>
+      <div className="lr-stats">
+        <div className="lr-stat"><span className="lr-stat-label">Branch</span><span className="lr-stat-value lr-mono" title={git.branch}><span className="lr-branch-dot" aria-hidden />{git.branch ?? 'Detached'}</span></div>
+        <div className="lr-stat"><span className="lr-stat-label">Working tree</span><span className="lr-stat-value">{git.dirty === undefined ? 'Unknown' : <Badge tone={git.dirty ? 'warning' : 'good'}>{git.dirty ? 'Uncommitted changes' : 'Clean'}</Badge>}</span></div>
+        <div className="lr-stat"><span className="lr-stat-label">Push status</span><span className="lr-stat-value"><Badge tone={pushTone}><Upload size={12} aria-hidden />{pushLabel}</Badge></span></div>
+      </div>
+      {!!git.recentCommits.length && (
+        <ul className="lr-list lr-bordered" aria-label="Recent commits">
+          {git.recentCommits.map(commit => (
+            <li key={commit.hash} className="lr-row">
+              <GitCommitHorizontal {...iconProps} />
+              <span className="lr-row-main"><span className="lr-row-title" title={commit.message}>{commit.message}</span><span className="lr-row-detail">{commit.author} · {relativeTime(commit.committedAt)}</span></span>
+              <span className="lr-row-aside lr-mono">{commit.hash.slice(0, 7)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {ctl?.can('get_git_history') && <Disclosure summary="Branches" request={{ type: 'history', section: 'branches' }} schema={s.branchHistory}>
+        {history => history.rows.items.length
+          ? <ul className="lr-list">{history.rows.items.map(branch => <li key={branch.ref} className="lr-row"><span className="lr-row-main"><span className="lr-row-title lr-mono">{branch.name}</span></span>{branch.remote && <span className="lr-row-aside">remote</span>}</li>)}</ul>
+          : <p className="lr-muted">No branches.</p>}
+      </Disclosure>}
+    </Section>
+  )
+}
+
+function DevSection({ project }: { project: ProjectView }) {
+  const ctl = usePanel()
+  const dev = project.dev
+  if (!dev) return null
+  const tone = dev.status === 'running' ? 'good' : dev.status === 'starting' ? 'info' : dev.status === 'error' ? 'danger' : 'neutral'
+  const label = { running: 'Running', starting: 'Starting', error: 'Failed', stopped: 'Stopped' }[dev.status]
+  const active = dev.status === 'running' || dev.status === 'starting'
+  let actions: ReactNode
+  if (ctl && active && dev.processGeneration && dev.owned !== false && ctl.can('stop_dev_server')) actions = <Action icon={<Square {...small} />} onClick={() => ctl.run({ type: 'dev-stop', processGeneration: dev.processGeneration! }, 'Stopping the dev server')}>Stop</Action>
+  else if (ctl && !active && ctl.can('start_dev_server')) actions = <Action icon={<Play {...small} />} onClick={() => ctl.run({ type: 'dev-start' }, 'Starting the dev server')}>Start</Action>
+  return (
+    <Section title="Dev server" icon={<Play {...iconProps} />} actions={actions}>
+      <div className="lr-row">
+        <Badge tone={tone}><span className="lr-dot" aria-hidden />{label}</Badge>
+        {dev.url && <UrlLink className="lr-row-detail lr-mono" href={dev.url}>{dev.url}</UrlLink>}
+        {dev.error && <span className="lr-row-detail" title={dev.error}>{dev.error}</span>}
+      </div>
+      {ctl?.can('read_dev_logs') && <Disclosure summary="Server logs" request={{ type: 'dev-logs' }} schema={s.devLogs}>
+        {(logs, reload) => <>
+          {logs.text ? <pre className="lr-log">{logs.text}</pre> : <p className="lr-muted">No output yet.</p>}
+          <div className="lr-actions"><button type="button" className="lr-button lr-button-ghost" onClick={reload}><RefreshCw {...small} />Reload logs</button>{logs.truncated && <span className="lr-muted">Showing the latest output.</span>}</div>
+        </>}
+      </Disclosure>}
+    </Section>
+  )
+}
+
+const severityTone = { critical: 'danger', high: 'danger', moderate: 'warning', low: 'neutral', info: 'neutral' } as const
+const more = (total: number, shown: number) => total > shown ? <div className="lr-more">{total - shown} more in Local Repos</div> : null
+
+function ReportRows({ detail, project }: { detail: s.ReportDetail; project: ProjectView }) {
+  const ctl = usePanel()
+  switch (detail.kind) {
+    case 'storage':
+      return detail.report ? <p className="lr-muted">node_modules {detail.report.hasNodeModules ? 'present' : 'absent'}{detail.report.partial ? ' · partial measurement' : ''}</p> : <p className="lr-muted">No measurement.</p>
+    case 'audit':
+      return <>{detail.rows.items.length ? <ul className="lr-list">{detail.rows.items.map(row => (
+        <li key={`${row.name}-${row.title}`} className="lr-row">
+          <span className="lr-row-main">
+            <span className="lr-row-title"><span className="lr-mono">{row.name}</span> · {row.title}</span>
+            <span className="lr-row-detail">{row.range ? `Affected ${row.range}` : ''}{row.fixTarget ? ` · fix: ${row.fixTarget.name}@${row.fixTarget.version}${row.fixTarget.isSemVerMajor ? ' (major)' : ''}` : row.fixAvailable === false ? ' · no fix available' : ''}</span>
+          </span>
+          <span className="lr-row-aside">
+            <Badge tone={severityTone[row.severity]}>{row.severity}</Badge>
+            {row.url && <UrlLink href={row.url} className="lr-button lr-button-ghost lr-button-icon" aria-label={`Advisory for ${row.name}`}><ExternalLink {...small} /></UrlLink>}
+            {ctl?.can('prepare_vulnerability_fix') && row.fixAvailable !== false && <Action icon={<Wrench {...small} />} label={`Prepare a fix for ${row.name}`}
+              onClick={() => ctl.run({ type: 'prepare', kind: 'vulnerability-fix', finding: { name: row.name, title: row.title, ...(row.range ? { range: row.range } : {}), ...(row.url ? { url: row.url } : {}) } }, `Preparing a fix for ${row.name}`)} />}
+            <AskAgent label={`Ask the agent to fix ${row.name}`} prompt={`Fix the ${row.severity} vulnerability in ${row.name}${row.range ? ` (${row.range})` : ''} for ${project.name}: ${row.title}${row.url ? ` (${row.url})` : ''}. Prefer the smallest safe dependency change and run the tests.`} />
+          </span>
+        </li>))}</ul> : <p className="lr-muted">No vulnerabilities in this report.</p>}{more(detail.rows.total, detail.rows.items.length)}</>
+    case 'outdated':
+      return <>{detail.rows.items.length ? <ul className="lr-list">{detail.rows.items.map(row => row.rowKind === 'finding'
+        ? <li key={row.name} className="lr-row"><span className="lr-row-main"><span className="lr-row-title lr-mono">{row.name}</span></span><span className="lr-row-aside lr-mono">{row.current} → {row.latest}<Badge tone={row.change === 'major' ? 'warning' : 'neutral'}>{row.change}</Badge></span></li>
+        : <li key={row.name} className="lr-row"><span className="lr-row-main"><span className="lr-row-title lr-mono">{row.name}</span><span className="lr-row-detail">{row.reason}</span></span></li>)}</ul> : <p className="lr-muted">Everything is current.</p>}{more(detail.rows.total, detail.rows.items.length)}</>
+    case 'unused':
+      return <>{detail.rows.items.length ? <ul className="lr-list">{detail.rows.items.map(row => <li key={`${row.kind}-${row.name}`} className="lr-row"><span className="lr-row-main"><span className="lr-row-title lr-mono">{row.name}</span><span className="lr-row-detail">{row.kind}</span></span><span className="lr-row-aside lr-mono">{row.version}</span></li>)}</ul> : <p className="lr-muted">Nothing unused.</p>}{more(detail.rows.total, detail.rows.items.length)}</>
+    case 'reactDoctor':
+      return <>{detail.rows.items.length ? <ul className="lr-list">{detail.rows.items.map(row => <li key={`${row.filePath}:${row.line}:${row.rule}`} className="lr-row"><span className="lr-row-main"><span className="lr-row-title">{row.message}</span><span className="lr-row-detail lr-mono">{row.filePath}:{row.line} · {row.rule}</span></span><span className="lr-row-aside"><Badge tone={row.severity === 'error' ? 'danger' : 'warning'}>{row.severity}</Badge></span></li>)}</ul> : <p className="lr-muted">No diagnostics.</p>}{more(detail.rows.total, detail.rows.items.length)}</>
+    case 'lighthouse':
+      return <>
+        {detail.report && <div className="lr-stats">{detail.report.categories.map(category => <div key={category.id} className="lr-stat"><span className="lr-stat-label">{category.title}</span><span className="lr-stat-value">{category.score === null ? '—' : Math.round(category.score)}</span></div>)}</div>}
+        {!!detail.rows.items.length && <ul className="lr-list">{detail.rows.items.map(row => <li key={row.id} className="lr-row"><span className="lr-row-main"><span className="lr-row-title">{row.title}</span>{row.displayValue && <span className="lr-row-detail">{row.displayValue}</span>}</span>{row.score !== null && <span className="lr-row-aside">{Math.round(row.score * 100)}</span>}</li>)}</ul>}
+        {more(detail.rows.total, detail.rows.items.length)}
+      </>
+  }
+}
+
+function HealthRow({ row, project }: { row: ReportRow; project: ProjectView }) {
+  const ctl = usePanel()
+  const status = reportStatus(row)
+  const age = row.availability === 'available' || row.availability === 'invalidated' ? relativeTime(row.measuredAt) : undefined
+  const canRun = !!ctl && ctl.can('run_check') && ctl.supportedChecks.includes(row.kind)
+  const line = (
+    <div className="lr-row">
+      <span className="lr-row-main">
+        <span className="lr-row-title">{REPORT_LABELS[row.kind]}</span>
+        {(age || row.invalidationReason) && <span className="lr-row-detail" title={row.invalidationReason}>{row.invalidationReason ?? `Checked ${age}`}</span>}
+      </span>
+      <span className="lr-row-aside">
+        <Badge tone={status.tone}>{status.label}</Badge>
+        {canRun && <Action icon={<RefreshCw {...small} />} label={`Run ${REPORT_LABELS[row.kind]}`} onClick={() => ctl!.run({ type: 'check', check: row.kind }, `Running ${REPORT_LABELS[row.kind].toLowerCase()}`)} />}
+      </span>
+    </div>
+  )
+  return (
+    <li className="lr-row-group">
+      {line}
+      {ctl && row.availability === 'available' && row.kind !== 'storage' && <Disclosure summary="Details" request={{ type: 'report', kind: row.kind }} schema={s.reportDetail}>
+        {detail => <ReportRows detail={detail} project={project} />}
+      </Disclosure>}
+    </li>
+  )
+}
+
+function RemoteActivityRow({ project }: { project: ProjectView }) {
+  const ctl = usePanel()
+  const remote = project.remoteActivity
+  if (!remote) return null
+  const failed = remote.lastAttempt?.status === 'failed'
+  return (
+    <li className="lr-row-group">
+      <div className="lr-row">
+        <span className="lr-row-main">
+          <span className="lr-row-title">Issues and pull requests</span>
+          {remote.scannedAt && <span className="lr-row-detail">Checked {relativeTime(remote.scannedAt)}</span>}
+        </span>
+        <span className="lr-row-aside">
+          {remote.available
+            ? <Badge tone="neutral"><GitPullRequest size={12} aria-hidden />{remote.issues} issues · {remote.pullRequests} PRs</Badge>
+            : <Badge tone={failed ? 'warning' : 'neutral'}>{failed ? 'Last check failed' : 'Not checked yet'}</Badge>}
+          {remote.repository && <UrlLink href={remote.repository} className="lr-button lr-button-ghost lr-button-icon" aria-label="Open the repository"><ExternalLink {...small} /></UrlLink>}
+          {ctl?.can('check_remote_activity') && <Action icon={<RefreshCw {...small} />} label="Check issues and pull requests" onClick={() => ctl.run({ type: 'check', check: 'remoteActivity' }, 'Checking issues and pull requests')} />}
+        </span>
+      </div>
+    </li>
+  )
+}
+
+function HealthSection({ project }: { project: ProjectView }) {
+  const rows = project.reports.filter(row => row.availability !== 'unsupported')
+  if (!rows.length && !project.remoteActivity) return null
+  return (
+    <Section title="Health" icon={<CircleDot {...iconProps} />}>
+      <ul className="lr-list">{rows.map(row => <HealthRow key={row.kind} row={row} project={project} />)}<RemoteActivityRow project={project} /></ul>
+    </Section>
+  )
+}
+
+function MaintenanceSection() {
+  const ctl = usePanel()
+  if (!ctl || !(ctl.can('prepare_package_update') || ctl.can('prepare_dependency_cleanup'))) return null
+  return (
+    <Section title="Maintenance" icon={<Wrench {...iconProps} />}>
+      <div className="lr-card-body">
+        <p className="lr-muted lr-flush">Each action prepares a plan first. Nothing changes until you review it and choose Apply. Version ranges are kept and install scripts stay disabled.</p>
+        <div className="lr-actions">
+          {ctl.can('prepare_package_update') && <>
+            <Action icon={<Package {...small} />} onClick={() => ctl.run({ type: 'prepare', kind: 'package-update', level: 'patch' }, 'Preparing patch updates')}>Patch updates</Action>
+            <Action icon={<Package {...small} />} onClick={() => ctl.run({ type: 'prepare', kind: 'package-update', level: 'minor' }, 'Preparing minor updates')}>Minor updates</Action>
+          </>}
+          {ctl.can('prepare_dependency_cleanup') && <Action icon={<Trash2 {...small} />} onClick={() => ctl.run({ type: 'prepare', kind: 'dependency-cleanup' }, 'Preparing node_modules cleanup')}>Delete node_modules</Action>}
+        </div>
+      </div>
+    </Section>
+  )
+}
+
 function ScriptsSection({ project }: { project: ProjectView }) {
+  const ctl = usePanel()
   const scripts = project.scripts
   if (!scripts?.items.length) return null
   return (
@@ -189,7 +444,10 @@ function ScriptsSection({ project }: { project: ProjectView }) {
         {scripts.items.map(script => (
           <li key={script.name} className="lr-row">
             <span className="lr-row-main"><span className="lr-row-title lr-mono">{script.name}</span><span className="lr-row-detail lr-mono" title={script.command}>{script.command}{script.commandTruncated ? '…' : ''}</span></span>
-            <span className="lr-row-aside">{script.category}</span>
+            <span className="lr-row-aside">
+              {script.category}
+              {ctl?.runScript && <button type="button" className="lr-button lr-button-ghost lr-button-icon" aria-label={`Run ${script.name} in a terminal`} title="Run in a terminal" onClick={() => ctl.runScript!(script.name)}><Terminal {...small} /></button>}
+            </span>
           </li>
         ))}
       </ul>
@@ -198,11 +456,32 @@ function ScriptsSection({ project }: { project: ProjectView }) {
   )
 }
 
+function ReferenceSection() {
+  const ctl = usePanel()
+  if (!ctl) return null
+  const packages = ctl.can('list_dependencies'), readme = ctl.can('read_readme')
+  if (!packages && !readme) return null
+  return (
+    <Section title="Project" icon={<BookOpen {...iconProps} />}>
+      {readme && <Disclosure summary="README" request={{ type: 'readme' }} schema={s.readme}>
+        {value => value.available
+          ? <><div className="lr-markdown"><Markdown content={value.text} /></div>{value.truncated && <div className="lr-more">Continued in Local Repos</div>}</>
+          : <p className="lr-muted">This project has no README.</p>}
+      </Disclosure>}
+      {packages && <Disclosure summary="Packages" request={{ type: 'dependencies' }} schema={s.dependencies}>
+        {value => value.items.length
+          ? <><ul className="lr-list">{value.items.map(item => <li key={`${item.kind}-${item.name}`} className="lr-row"><span className="lr-row-main"><span className="lr-row-title lr-mono">{item.name}</span><span className="lr-row-detail">{item.kind}</span></span><span className="lr-row-aside lr-mono">{item.version}</span></li>)}</ul>{more(value.total, value.items.length)}</>
+          : <p className="lr-muted">No declared packages.</p>}
+      </Disclosure>}
+    </Section>
+  )
+}
+
 function Loading() {
   return <div className="lr-card lr-card-body" aria-busy="true" aria-label="Loading Local Repos"><div className="lr-skeleton" style={{ width: '45%' }} /><div className="lr-skeleton" /><div className="lr-skeleton" style={{ width: '70%' }} /></div>
 }
 
-/** The whole tab body. Presentational: data and callbacks come from app.tsx. */
+/** The whole tab body. Actions come from a PanelProvider; without one, the panel only displays. */
 export function Panel({ workspace, result, loading, refreshing, error, onRefresh, onOpenInLocalRepos }: PanelProps) {
   const project = result?.state === 'ready' ? result.project : undefined
   return (
@@ -212,11 +491,14 @@ export function Panel({ workspace, result, loading, refreshing, error, onRefresh
         : project ? (
           <>
             <ProjectHeader project={project} onOpen={onOpenInLocalRepos} />
+            <ActivityBar />
             <FindingsSection project={project} />
             <GitSection project={project} />
             <DevSection project={project} />
             <HealthSection project={project} />
+            <MaintenanceSection />
             <ScriptsSection project={project} />
+            <ReferenceSection />
           </>
         ) : <StateNotice workspace={workspace === 'ready' ? undefined : workspace} result={result} />}
       <footer className="lr-footer">

@@ -648,6 +648,9 @@ working directory and the client-file environment variable set.
 Begin with `local_repos_list_roots`, then `local_repos_scan_root` using a returned
 root ID and a unique `requestId`. Poll `local_repos_get_operation`, retrieve its
 result, and use `local_repos_list_projects` / `local_repos_get_project` for context.
+`local_repos_get_remote_activity` reads cached public issue and pull request
+counts, and `local_repos_check_remote_activity` (grants `analysis` and
+`network`) refreshes them from GitHub.com or GitLab.com.
 Tools that already know a local path can call `local_repos_resolve_path` with it
 to get the project ID without enabling `disclosePaths`. Open a project in the UI
 with `http://127.0.0.1:5180/?project=<id>`; this works for workspaces connected
@@ -730,17 +733,24 @@ checkout.
 To set it up, start bb (0.51 or newer), connect a folder through the local
 helper, and open **Settings → Integrations → Set up bb**. Setup checks bb, then:
 
-1. Adds a read-only `bb` MCP client (`read` and `git`) for the connected folder
-   to `~/.config/local-repos/mcp.json`, or to the file named by
+1. Adds a `bb` MCP client for the connected folder to
+   `~/.config/local-repos/mcp.json`, or to the file named by
    `LOCAL_REPOS_MCP_CONFIG`. It creates the file if needed. Other clients are
-   kept, and an existing `bb` token is reused.
+   kept, and an existing `bb` token is reused. Choose the client's access:
+   - **Full control** (default): checks, issue and pull request counts,
+     previews, dev servers, server logs, the README, and package maintenance.
+     Maintenance applies only a plan you review and confirm in bb.
+   - **Read only**: metadata, cached reports, and local Git history.
 2. Saves the matching credential to `~/.config/local-repos/bb-client.json`.
    Both files are owner-only.
 3. Enables MCP in the running helper without a restart.
 4. Installs the plugin's dependencies, then installs the plugin with bb's own
    CLI (`~/.bb/bin/bb plugin install`).
 
-Run setup again to add another folder or to repair the installation. Manual
+Run setup again to add another folder, change the access level, or repair the
+installation. In bb, the tab offers only the actions the chosen access allows.
+It runs project scripts in a bb terminal in the thread's workspace, and can
+hand a finding to the thread's agent. Manual
 steps and plugin settings are in the [plugin README](integrations/bb/README.md).
 
 ## Architecture

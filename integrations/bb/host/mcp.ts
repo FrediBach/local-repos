@@ -72,6 +72,23 @@ export class LocalReposMcp {
     return this.tools?.has(`local_repos_${name}`) ?? false
   }
 
+  async toolNames() {
+    await this.connect()
+    return [...this.tools ?? []].filter(name => name.startsWith('local_repos_')).map(name => name.slice('local_repos_'.length)).sort()
+  }
+
+  /** Read one binary resource as base64, or undefined when it does not exist. */
+  async readBlob(uri: string): Promise<{ mimeType?: string; data: string } | undefined> {
+    return this.gate.run(async () => {
+      const client = await this.connect()
+      let result
+      try { result = await client.readResource({ uri }, { timeout: CALL_TIMEOUT_MS }) }
+      catch { return undefined }
+      const content = result.contents[0] as { blob?: string; mimeType?: string } | undefined
+      return content?.blob ? { data: content.blob, ...(content.mimeType ? { mimeType: content.mimeType } : {}) } : undefined
+    })
+  }
+
   /** Call `local_repos_<name>` and return its `data`, or throw McpCallError with the helper's code. */
   async call<T = unknown>(name: string, args: Record<string, unknown> = {}): Promise<{ data: T; helperInstanceId: string }> {
     return this.gate.run(async () => {

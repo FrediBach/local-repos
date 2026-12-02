@@ -144,6 +144,20 @@ describe('bb integration', () => {
     expect(helper.mcp.current?.clients.map(client => client.principal.id)).toEqual(['assistant', 'bb'])
   })
 
+  it('grants full control or read-only access on request', async () => {
+    await startBb()
+    await helper.application.scan(root)
+    await expect(helper.bb.setup(root, 'admin')).rejects.toThrow(/read-only or full/)
+    const full = await helper.bb.setup(root, 'full')
+    expect(full.status.mcp.access).toBe('full')
+    const configFile = path.join(home, '.config/local-repos/mcp.json')
+    expect(JSON.parse(await readFile(configFile, 'utf8')).clients[0]).toMatchObject({ capabilities: expect.arrayContaining(['analysis', 'development', 'maintenance', 'preview']), maintenanceAutomation: ['package-update', 'vulnerability-fix', 'dependency-cleanup'], discloseContent: true })
+    expect(helper.mcp.current?.clients[0]?.principal.maintenanceAutomation).toHaveLength(3)
+    const read = await helper.bb.setup(root, 'read')
+    expect(read.status.mcp.access).toBe('read')
+    expect(JSON.parse(await readFile(configFile, 'utf8')).clients[0]).toMatchObject({ capabilities: ['read', 'git'], maintenanceAutomation: [], discloseContent: false })
+  })
+
   it('exposes status over REST and requires the app header for setup', async () => {
     await startBb()
     expect((await call('GET', '/api/integrations/bb', undefined, {})).body).toMatchObject({ bb: { state: 'running' } })

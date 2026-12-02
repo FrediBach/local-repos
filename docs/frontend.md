@@ -404,7 +404,9 @@ cache; there is no additional settings or database schema migration.
 [`bb-integration-panel.tsx`](../src/components/bb-integration-panel.tsx). It is
 available only for helper workspaces outside the hosted app. It reads
 `GET /api/integrations/bb` and shows four checks: bb, folder access, credential,
-and plugin. Each is shown as done, to do, or blocked. **Set up bb** stays
+and plugin. Each is shown as done, to do, or blocked. A radio group selects
+**Full control** or **Read only**. It starts from the current grant, or full
+control for a new setup. **Set up bb** stays
 disabled while bb is missing, stopped, or older than the plugin requires.
 Setup streams helper progress and lists the changes it made. While it runs, the
 dialog stays open and the setting tabs are locked, the same way they are during

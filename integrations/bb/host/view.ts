@@ -4,7 +4,8 @@ import { realpath } from 'node:fs/promises'
 import path from 'node:path'
 import { promisify } from 'node:util'
 import type { z } from 'zod'
-import type { HelperInfo, ProjectView, ReportKind, ReportRow, ViewResult } from '../contract.js'
+import { allowedTools, type HelperInfo, type ProjectView, type ReportKind, type ReportRow, type ToolOutcome, type ViewResult } from '../contract.js'
+type AllowedTool = typeof allowedTools[number]
 import { CredentialError, readCredential } from './credential.js'
 import { detectHelper, helperBase, mcpEnabled } from './detect.js'
 import { reportHeadline } from './headlines.js'
@@ -50,6 +51,7 @@ async function helperInfo(current: Session): Promise<HelperInfo> {
     supportedChecks: info.supportedChecks.filter((check): check is ReportKind => ['storage', 'audit', 'outdated', 'unused', 'reactDoctor', 'lighthouse'].includes(check)),
     contentDisclosure: info.contentDisclosure,
     resolvePath: await current.mcp.hasTool('resolve_path'),
+    tools: (await current.mcp.toolNames()).slice(0, 64),
   }
   // A restarted helper has a new identity and none of the old registrations.
   if (current.info && current.info.value.helperInstanceId !== value.helperInstanceId) current.mcp.reset()
@@ -165,6 +167,7 @@ export async function projectView(helperUrl: string, credentialFile: string, dir
     const { projectId } = resolved
     const detail = m.projectDetail.parse((await mcp.call('get_project', { projectId })).data)
     const git = info.capabilities.includes('git')
+    const remote = info.tools.includes('get_remote_activity') ? await optional(async () => m.remoteActivity.parse((await mcp.call('get_remote_activity', { projectId })).data)) : undefined
     const [push, history, dev, findings, scripts, reports] = await Promise.all([
       git ? optional(async () => m.pushStatus.parse((await mcp.call('get_push_status', { projectId })).data)) : undefined,
       git ? optional(async () => m.history.parse((await mcp.call('get_git_history', { projectId, section: 'commits' })).data)) : undefined,
@@ -200,6 +203,8 @@ export async function projectView(helperUrl: string, credentialFile: string, dir
         },
       } : {}),
       dev: dev ?? { status: detail.devStatus },
+      ...(detail.preview ? { preview: { capturedAt: detail.preview.capturedAt, source: detail.preview.source } } : {}),
+      ...(remote ? { remoteActivity: remote } : {}),
       reports: reports as ReportRow[],
       ...(findings ? { findings: { total: findings.rows.total, items: findings.rows.items.slice(0, 5) } } : {}),
       ...(scripts ? { scripts: { total: scripts.total, items: scripts.items.slice(0, 25) } } : {}),
@@ -208,4 +213,24 @@ export async function projectView(helperUrl: string, credentialFile: string, dir
   } catch (error) {
     return failure(error, info)
   }
+}
+
+/** Call one allowlisted MCP tool after the same connection checks as the panel. */
+export async function callTool(helperUrl: string, credentialFile: string, name: AllowedTool, args: Record<string, unknown>): Promise<ToolOutcome> {
+  if (!allowedTools.includes(name)) return { ok: false, code: 'TOOL_NOT_ALLOWED', message: 'The panel cannot call this tool.' }
+  const connected = await connect(helperUrl, credentialFile)
+  if ('state' in connected) return { ok: false, code: connected.state.toUpperCase().replaceAll('-', '_'), message: connected.message ?? 'Local Repos is not available.' }
+  try {
+    const { data } = await connected.session.mcp.call(name, args)
+    return { ok: true, data: data ?? null }
+  } catch (error) {
+    if (error instanceof McpCallError) return { ok: false, code: error.code, message: error.message }
+    return { ok: false, code: 'OPERATION_FAILED', message: error instanceof Error ? error.message : 'The request failed.' }
+  }
+}
+
+export async function previewImage(helperUrl: string, credentialFile: string, projectId: string) {
+  const connected = await connect(helperUrl, credentialFile)
+  if ('state' in connected || !connected.info.contentDisclosure) return {}
+  return await connected.session.mcp.readBlob(`local-repos://v1/projects/${projectId}/preview`) ?? {}
 }

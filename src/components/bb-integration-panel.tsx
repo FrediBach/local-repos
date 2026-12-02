@@ -8,14 +8,17 @@ import './bb-integration-panel.css'
 type Step = { label: string; detail: string; state: 'done' | 'todo' | 'blocked' }
 
 /** One row per thing setup checks or changes, in the order it handles them. */
-export function bbSetupSteps(status: BbIntegrationStatus, rootPath: string): Step[] {
+export type BbAccess = 'read' | 'full'
+const accessLabels: Record<BbAccess, string> = { read: 'read-only access', full: 'full control' }
+
+export function bbSetupSteps(status: BbIntegrationStatus, rootPath: string, access: BbAccess = status.mcp.access === 'read' ? 'read' : 'full'): Step[] {
   const { bb, plugin, mcp, credential } = status
-  const shared = mcp.client && mcp.roots.includes(rootPath)
+  const shared = mcp.client && mcp.roots.includes(rootPath) && mcp.access === access
   return [
     bb.state === 'running'
       ? { label: 'bb', detail: bb.compatible ? `Running, version ${bb.version}.` : `Version ${bb.version} is running. Update bb to ${bb.requiredVersion} or newer.`, state: bb.compatible ? 'done' : 'blocked' }
       : { label: 'bb', detail: bb.state === 'not-running' ? 'Installed but not running. Start bb.' : 'Not found on this computer. Install the bb desktop app or run npx bb-app.', state: 'blocked' },
-    { label: 'Access for bb', detail: shared ? `This folder is shared read-only through ${mcp.configPath}.` : `Adds a read-only bb client for this folder to ${mcp.configPath}.`, state: shared ? 'done' : 'todo' },
+    { label: 'Access for bb', detail: shared ? `bb has ${accessLabels[access]} for this folder through ${mcp.configPath}.` : `Gives bb ${accessLabels[access]} for this folder in ${mcp.configPath}.`, state: shared ? 'done' : 'todo' },
     { label: 'Credential', detail: credential.present ? `Saved in ${credential.path}.` : `Saves a private token to ${credential.path}.`, state: credential.present && shared ? 'done' : 'todo' },
     plugin.available
       ? { label: 'Plugin', detail: plugin.state === 'running' ? 'Installed and running in bb.' : plugin.state === 'disabled' ? 'Installed but disabled. Setup installs it again.' : plugin.state === 'failed' ? `Installed but not running${plugin.detail ? `: ${plugin.detail}` : '.'}` : plugin.state === 'other-source' ? 'A different copy is installed. Setup replaces it with this checkout.' : 'Installs the Local Repos plugin into bb.', state: plugin.state === 'running' ? 'done' : 'todo' }
@@ -32,13 +35,19 @@ export function BbIntegrationPanel({ rootPath, onWorkingChange }: { rootPath?: s
   const [running, setRunning] = useState(false)
   const [error, setError] = useState('')
   const [changes, setChanges] = useState<string[]>()
+  const [access, setAccess] = useState<BbAccess>()
   const mounted = useRef(true)
   // Set on every mount: StrictMode remounts components after a simulated unmount.
   useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
 
   const refresh = useCallback(async () => {
     setLoadError('')
-    try { const next = await readBbIntegration(); if (mounted.current) setStatus(next) }
+    try {
+      const next = await readBbIntegration()
+      if (!mounted.current) return
+      setStatus(next)
+      setAccess(current => current ?? (next.mcp.access === 'read' ? 'read' : 'full'))
+    }
     catch (reason) { if (mounted.current) setLoadError(reason instanceof Error ? reason.message : 'Could not read the bb setup.') }
   }, [])
   useEffect(() => { if (rootPath) void refresh() }, [rootPath, refresh])
@@ -49,11 +58,12 @@ export function BbIntegrationPanel({ rootPath, onWorkingChange }: { rootPath?: s
     </fieldset>
   }
 
+  const selected: BbAccess = access ?? 'full'
   async function setup() {
     if (!rootPath) return
     setRunning(true); onWorkingChange?.(true); setError(''); setChanges(undefined); setProgress({ phase: 'Starting' })
     try {
-      const result = await setupBbIntegration(rootPath, value => { if (mounted.current) setProgress(value) })
+      const result = await setupBbIntegration(rootPath, selected, value => { if (mounted.current) setProgress(value) })
       if (!mounted.current) return
       setStatus(result.status); setChanges(result.changes)
     } catch (reason) {
@@ -64,11 +74,17 @@ export function BbIntegrationPanel({ rootPath, onWorkingChange }: { rootPath?: s
     }
   }
 
-  const steps = status ? bbSetupSteps(status, rootPath) : []
+  const steps = status ? bbSetupSteps(status, rootPath, selected) : []
   const blocked = steps.some(step => step.state === 'blocked')
   const done = !!status && steps.every(step => step.state === 'done')
   return <fieldset className="settings-section bb-setup" aria-busy={running}><legend>bb</legend>
-    <p>Show Local Repos stats beside each <a href="https://getbb.app/" target="_blank" rel="noreferrer">bb</a> thread that works in a project from this folder. Setup gives bb read-only access to project metadata, cached reports, and local Git history for <code>{rootPath}</code>, then installs the plugin through bb. It never shares file contents, and you can run it again at any time.</p>
+    <p>Show Local Repos stats beside each <a href="https://getbb.app/" target="_blank" rel="noreferrer">bb</a> thread that works in a project from this folder. Setup grants bb access to <code>{rootPath}</code>, then installs the plugin through bb. Run it again at any time to change the access level.</p>
+    <div className="bb-setup-access" role="radiogroup" aria-label="Access for bb">
+      <label><input type="radio" name="bb-access" value="full" checked={selected === 'full'} disabled={running} onChange={() => setAccess('full')} />
+        <span><strong>Full control</strong>Run checks, capture previews, start and stop dev servers, read the README and server logs, and update packages after you confirm each plan in bb. Checks and dev servers run project code and may contact package registries.</span></label>
+      <label><input type="radio" name="bb-access" value="read" checked={selected === 'read'} disabled={running} onChange={() => setAccess('read')} />
+        <span><strong>Read only</strong>Show project metadata, cached reports, and local Git history. bb cannot run anything or read file contents.</span></label>
+    </div>
     {loadError && <p role="alert" className="settings-save-error">{loadError}</p>}
     {!status && !loadError && <p role="status" className="bb-setup-status"><Loader2 size={14} className="spinning" aria-hidden="true" />Checking bb…</p>}
     {status && <ul className="bb-setup-steps" aria-label="bb setup checklist">

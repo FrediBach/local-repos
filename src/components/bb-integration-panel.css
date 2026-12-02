@@ -14,3 +14,9 @@
 .bb-setup-result { margin-top: 10px; padding: 10px 12px; border-radius: 6px; background: var(--accent-soft); font-size: 0.8125rem; }
 .bb-setup-result p { margin: 0; }
 .bb-setup-result ul { margin: 6px 0 0; padding-left: 18px; color: var(--muted-foreground); }
+.bb-setup-access { display: grid; gap: 8px; margin: 12px 0; }
+.bb-setup-access label { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); cursor: pointer; }
+.bb-setup-access label:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
+.bb-setup-access input { margin-top: 3px; accent-color: var(--accent); }
+.bb-setup-access span { display: flex; flex-direction: column; gap: 2px; font-size: 0.8125rem; color: var(--muted-foreground); }
+.bb-setup-access strong { font-size: 0.875rem; color: var(--foreground); }

@@ -446,6 +446,8 @@ export interface BbIntegrationStatus {
     client: boolean
     /** Absolute roots shared with the `bb` client. */
     roots: string[]
+    /** Which setup grant the `bb` client matches; `custom` after hand edits. */
+    access?: 'read' | 'full' | 'custom'
   }
   credential: { present: boolean; path: string }
   ready: boolean

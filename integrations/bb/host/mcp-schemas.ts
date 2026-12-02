@@ -44,11 +44,13 @@ export const projectDetail = z.object({
   scannedAt: text,
   version: text.optional(),
   origin: text.optional(),
+  preview: z.object({ capturedAt: text, source: text }).optional(),
 })
 
 export const pushStatus = z.object({ available: z.boolean(), hasOrigin: z.boolean(), originRefsKnown: z.boolean(), unpushedCommits: z.number(), dirty: z.boolean() })
 export const history = z.object({ available: z.boolean(), rows: page(z.object({ hash: text, author: text, committedAt: text, message: text })) })
-export const devStatus = z.object({ status: z.enum(['stopped', 'starting', 'running', 'error']), url: text.optional(), error: text.optional() })
+export const devStatus = z.object({ status: z.enum(['stopped', 'starting', 'running', 'error']), url: text.optional(), error: text.optional(), owned: z.boolean().optional(), processGeneration: text.optional() })
+export const remoteActivity = z.object({ available: z.boolean(), repository: text.optional(), scannedAt: text.optional(), issues: z.number(), pullRequests: z.number(), lastAttempt: z.object({ status: text, at: text }).optional() })
 export const findings = z.object({ rows: page(z.object({ id: text, kind: z.enum(['security', 'outdated', 'reactDoctor']), title: text, description: text, priority: z.enum(['critical', 'high']) })) })
 export const scripts = page(z.object({ name: text, command: text, category: text, commandTruncated: z.boolean() }))
 

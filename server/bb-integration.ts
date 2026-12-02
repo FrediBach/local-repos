@@ -18,7 +18,24 @@ const execFileAsync = promisify(execFile)
 export const BB_CLIENT_ID = 'bb'
 export const BB_PLUGIN_ID = 'local-repos'
 const DEFAULT_BB_URL = 'http://127.0.0.1:38886'
-const BB_CAPABILITIES = ['read', 'git'] as const
+/** Grants per setup choice. Full control still applies maintenance only after a reviewed plan is confirmed in bb. */
+export const BB_ACCESS = {
+  read: { capabilities: ['read', 'git'], maintenanceAutomation: [], discloseContent: false },
+  full: {
+    capabilities: ['read', 'discovery', 'git', 'analysis', 'network', 'project-execution', 'preview', 'development', 'maintenance'],
+    maintenanceAutomation: ['package-update', 'vulnerability-fix', 'dependency-cleanup'],
+    discloseContent: true,
+  },
+} as const
+export type BbAccess = keyof typeof BB_ACCESS
+
+function accessOf(principal: { capabilities: readonly string[]; maintenanceAutomation?: readonly string[]; discloseContent: boolean }): BbIntegrationStatus['mcp']['access'] {
+  for (const [name, grant] of Object.entries(BB_ACCESS) as [BbAccess, typeof BB_ACCESS[BbAccess]][]) {
+    const same = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every(value => b.includes(value))
+    if (same(principal.capabilities, grant.capabilities) && same(principal.maintenanceAutomation ?? [], grant.maintenanceAutomation) && principal.discloseContent === grant.discloseContent) return name
+  }
+  return 'custom'
+}
 const PROBE_TIMEOUT_MS = 1500
 
 /** Where Local Repos looks for an MCP policy when LOCAL_REPOS_MCP_CONFIG is unset. */
@@ -146,7 +163,7 @@ export class BbIntegration {
 
     const principal = this.mcp.current?.clients.find(client => client.principal.id === BB_CLIENT_ID)?.principal
     const credential = existsSync(this.credentialPath)
-    const mcp = { enabled: !!this.mcp.current, configPath: display(this.mcpConfigPath, this.home), client: !!principal, roots: principal?.roots.map(root => root.directory) ?? [] }
+    const mcp = { enabled: !!this.mcp.current, configPath: display(this.mcpConfigPath, this.home), client: !!principal, roots: principal?.roots.map(root => root.directory) ?? [], ...(principal ? { access: accessOf(principal) } : {}) }
     return {
       bb, plugin, mcp,
       credential: { present: credential, path: display(this.credentialPath, this.home) },
@@ -177,14 +194,14 @@ export class BbIntegration {
     }
   }
 
-  private async configureMcp(root: string, changes: string[]) {
+  private async configureMcp(root: string, access: BbAccess, changes: string[]) {
     const existing = await this.readConfig()
     const config: McpConfig = existing ? structuredClone(existing) : { enabled: true, roots: [], clients: [] }
     const previous = config.clients.find(client => client.id === BB_CLIENT_ID)
     // Keep a working token so other machines' credential files stay valid.
     const token = previous && /^[a-zA-Z0-9_-]{43,128}$/.test(previous.token) ? previous.token : randomBytes(32).toString('base64url')
     if (!config.roots.includes(root)) config.roots = [...config.roots, root]
-    const client = { ...(previous ?? {}), id: BB_CLIENT_ID, token, roots: [...new Set([...(previous?.roots ?? []), root])], capabilities: (previous?.capabilities as string[] | undefined) ?? [...BB_CAPABILITIES] }
+    const client = { ...(previous ?? {}), id: BB_CLIENT_ID, token, roots: [...new Set([...(previous?.roots ?? []), root])], capabilities: [...BB_ACCESS[access].capabilities], maintenanceAutomation: [...BB_ACCESS[access].maintenanceAutomation], discloseContent: BB_ACCESS[access].discloseContent }
     config.clients = [...config.clients.filter(other => other.id !== BB_CLIENT_ID), client]
     const policyChanged = JSON.stringify(existing) !== JSON.stringify(config)
     if (policyChanged) {
@@ -199,7 +216,7 @@ export class BbIntegration {
         await rm(candidate, { force: true })
       }
       await this.writePrivate(this.mcpConfigPath, config)
-      changes.push(existing ? `Added the bb client for ${root} to ${display(this.mcpConfigPath, this.home)}.` : `Created ${display(this.mcpConfigPath, this.home)} with a bb client for ${root}.`)
+      changes.push(existing ? `Gave the bb client ${access === 'full' ? 'full control of' : 'read-only access to'} ${root} in ${display(this.mcpConfigPath, this.home)}.` : `Created ${display(this.mcpConfigPath, this.home)} with a bb client for ${root} (${access === 'full' ? 'full control' : 'read-only'}).`)
     }
     const credential = { url: `http://127.0.0.1:${this.helperPort}/mcp`, token }
     const current = await readProtectedJson(this.credentialPath).catch(() => undefined)
@@ -237,7 +254,9 @@ export class BbIntegration {
   }
 
   /** Share one scanned root with bb and install the plugin. Safe to run again. */
-  async setup(rootPath: unknown, onProgress?: ScanProgressReporter): Promise<BbIntegrationSetupResult> {
+  async setup(rootPath: unknown, accessInput: unknown = 'read', onProgress?: ScanProgressReporter): Promise<BbIntegrationSetupResult> {
+    if (accessInput !== 'read' && accessInput !== 'full') throw new HelperError('Choose read-only or full access.')
+    const access: BbAccess = accessInput
     if (typeof rootPath !== 'string' || !path.isAbsolute(rootPath)) throw new HelperError('Connect a folder through the local helper first.')
     const canonical = await realpath(rootPath).catch(() => undefined)
     const root = canonical && [...this.application.roots.values()].find(snapshot => snapshot.directory === canonical)
@@ -253,8 +272,8 @@ export class BbIntegration {
       if (before.bb.state === 'not-running') throw new HelperError('bb is not running. Start bb, then try again.', 409)
       if (!before.bb.compatible) throw new HelperError(`bb ${before.bb.version} is too old for the plugin. Update bb to ${before.bb.requiredVersion} or newer, then try again.`, 409)
 
-      onProgress?.({ phase: 'Configuring MCP access', detail: 'Adding a read-only bb client for this folder.' })
-      await this.configureMcp(root.directory, changes)
+      onProgress?.({ phase: 'Configuring MCP access', detail: access === 'full' ? 'Granting bb full control for this folder.' : 'Granting bb read-only access for this folder.' })
+      await this.configureMcp(root.directory, access, changes)
       onProgress?.({ phase: 'Installing plugin dependencies', detail: 'This can take a minute the first time.' })
       await this.installDependencies(changes)
       onProgress?.({ phase: 'Installing the plugin in bb', detail: 'bb builds the plugin; the first build downloads its toolchain.' })

@@ -1,8 +1,9 @@
 // Server entry: resolves bb threads to their checkout and machine, then asks
 // this plugin's host worker on that machine to read Local Repos.
+import { randomUUID } from 'node:crypto'
 import { experimental_BbHttpError, type BbPluginApi } from '@get-bb/plugin-sdk'
 import { z } from 'zod'
-import { DEFAULT_CREDENTIAL_FILE, DEFAULT_HELPER_URL, DEFAULT_UI_URL, hostContract, rpcContract, type DetectResult } from './contract.js'
+import { allowedTools, DEFAULT_CREDENTIAL_FILE, DEFAULT_HELPER_URL, DEFAULT_UI_URL, hostContract, rpcContract, type DetectResult, type PanelAction, type PanelRead, type ToolOutcome } from './contract.js'
 
 export { rpcContract }
 
@@ -27,6 +28,36 @@ export function defineSettings(bb: BbPluginApi) {
 }
 
 type Environment = { hostId: string; path: string | null }
+type Tool = typeof allowedTools[number]
+
+const APPLY_TOOLS = { 'package-update': 'apply_package_update', 'vulnerability-fix': 'apply_vulnerability_fix', 'dependency-cleanup': 'delete_node_modules' } as const
+
+/** Map a panel intent to exactly one MCP tool call. Request IDs are generated here, never by the client. */
+export function actionCall(projectId: string, action: PanelAction): [Tool, Record<string, unknown>] {
+  const requestId = `bb-${randomUUID()}`
+  switch (action.type) {
+    case 'check': return action.check === 'remoteActivity' ? ['check_remote_activity', { projectId, requestId }] : ['run_check', { projectId, check: action.check, requestId }]
+    case 'preview': return ['capture_preview', { projectId, source: action.source, requestId }]
+    case 'dev-start': return ['start_dev_server', { projectId, requestId }]
+    case 'dev-stop': return ['stop_dev_server', { projectId, processGeneration: action.processGeneration, requestId }]
+    case 'prepare':
+      if (action.kind === 'package-update') return ['prepare_package_update', { projectId, level: action.level, requestId }]
+      if (action.kind === 'vulnerability-fix') return ['prepare_vulnerability_fix', { projectId, finding: action.finding, requestId }]
+      return ['prepare_dependency_cleanup', { projectId, requestId }]
+    case 'apply': return [APPLY_TOOLS[action.kind], { planId: action.planId, requestId, ...(action.kind === 'dependency-cleanup' ? { confirm: true } : {}) }]
+  }
+}
+
+export function readCall(projectId: string, read: PanelRead): [Tool, Record<string, unknown>] {
+  const cursor = read.cursor ? { cursor: read.cursor } : {}
+  switch (read.type) {
+    case 'report': return ['get_report', read.kind === 'storage' ? { projectId, kind: 'storage' } : { projectId, kind: read.kind, limit: 25, ...cursor }]
+    case 'dependencies': return ['list_dependencies', { projectId, limit: 100, ...cursor }]
+    case 'readme': return ['read_readme', { projectId, ...cursor }]
+    case 'history': return ['get_git_history', { projectId, section: read.section, ...cursor }]
+    case 'dev-logs': return ['read_dev_logs', { projectId, ...cursor }]
+  }
+}
 
 export default function plugin(bb: BbPluginApi) {
   const settings = defineSettings(bb)
@@ -55,7 +86,44 @@ export default function plugin(bb: BbPluginApi) {
     return value
   }
 
+  async function tool(environmentId: string, name: Tool, args: Record<string, unknown>): Promise<ToolOutcome> {
+    const [env, values] = await Promise.all([environment(environmentId), settings.get()])
+    if (!env?.path) return { ok: false, code: 'NO_WORKSPACE', message: 'This thread has no local checkout.' }
+    try {
+      return await host.call('tool', { helperUrl: values.helperUrl, credentialFile: values.credentialFile, name, args }, { hostId: env.hostId, timeoutMs: HOST_TIMEOUT_MS })
+    } catch (error) {
+      bb.log.warn(`Local Repos ${name} failed on the host: ${error instanceof Error ? error.message : String(error)}`)
+      return { ok: false, code: 'HOST_UNAVAILABLE', message: 'The machine running this thread did not answer.' }
+    }
+  }
+
   bb.rpc.register(rpcContract, {
+    async act({ environmentId, projectId, action }) {
+      const [name, args] = actionCall(projectId, action)
+      const outcome = await tool(environmentId, name, args)
+      // Effects change what the panel shows; reads of this environment refresh once the operation ends.
+      if (outcome.ok) bb.rpc.experimental_invalidate([`environment:${environmentId}`])
+      return outcome
+    },
+    async operation({ environmentId, operationId, cancel }) {
+      const status = await tool(environmentId, cancel ? 'cancel_operation' : 'get_operation', { operationId })
+      if (!status.ok) return status
+      const operation = status.data as { finishedAt?: string; resultAvailable?: boolean }
+      if (!operation.finishedAt || !operation.resultAvailable) return { ok: true as const, operation: status.data }
+      bb.rpc.experimental_invalidate([`environment:${environmentId}`])
+      const result = await tool(environmentId, 'get_operation_result', { operationId, limit: 25 })
+      return { ok: true as const, operation: status.data, ...(result.ok ? { rows: (result.data as { rows?: unknown }).rows ?? null } : {}) }
+    },
+    read({ environmentId, projectId, read }) {
+      const [name, args] = readCall(projectId, read)
+      return tool(environmentId, name, args)
+    },
+    async preview({ environmentId, projectId }) {
+      const [env, values] = await Promise.all([environment(environmentId), settings.get()])
+      if (!env?.path) return {}
+      try { return await host.call('preview', { helperUrl: values.helperUrl, credentialFile: values.credentialFile, projectId }, { hostId: env.hostId, timeoutMs: HOST_TIMEOUT_MS }) }
+      catch { return {} }
+    },
     async detect({ environmentId }) {
       const [env, values] = await Promise.all([environment(environmentId), settings.get()])
       if (!env?.path) return { visible: false, state: 'no-workspace' as const }

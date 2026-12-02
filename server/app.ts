@@ -59,7 +59,7 @@ export function createApp(options: { allowedOrigins?: string[]; mcpPolicy?: McpP
   app.get('/api/health', (_request, response) => response.json({ ok: true, platform: process.platform }))
   const bb = new BbIntegration(application, mcp, { helperPort: HELPER_PORT, ...options.bb })
   app.get('/api/integrations/bb', async (_request, response) => { response.json(await bb.status()) })
-  app.post('/api/integrations/bb/setup', async (request, response) => respondWithScan(request, response, onProgress => bb.setup(request.body?.rootPath, onProgress)))
+  app.post('/api/integrations/bb/setup', async (request, response) => respondWithScan(request, response, onProgress => bb.setup(request.body?.rootPath, request.body?.access, onProgress)))
   app.post('/api/scan', async (request, response) => {
     await respondWithScan(request, response, async onProgress => {
       return application.scan(request.body?.path, onProgress)

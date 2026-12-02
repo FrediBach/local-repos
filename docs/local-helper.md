@@ -465,7 +465,10 @@ directory contains it, so external tools can match their own checkouts without
 `disclosePaths`. It canonicalizes the path, requires containment in a granted
 root, and reports `not-scanned` or `not-found` for that root. Missing and
 unauthorized paths both return `PATH_OUTSIDE_ROOTS`, so the tool does not
-reveal whether a path exists. It never scans. Resources expose matching metadata,
+reveal whether a path exists. It never scans. `get_remote_activity` (`read`) returns cached public issue and
+pull/merge request counts. `check_remote_activity` (`analysis` and `network`)
+refreshes them as an operation through the same runtime and attempt records as
+REST. Resources expose matching metadata,
 reports, READMEs, previews, and authorized operation status. Optional `run_check`
 and `capture_preview` tools use the shared runtime. There are also status/log reads and generation-safe dev start/stop tools. Desktop-launch
 and script-launch MCP tools remain unavailable. Dependency maintenance requires
@@ -663,7 +666,10 @@ Setup refuses to start unless:
 
 Setup then:
 
-1. Merges a `bb` client with `read` and `git` grants into the policy file.
+1. Merges a `bb` client into the policy file, with the requested access.
+   `read` grants `read` and `git`. `full` grants every capability, all three
+   maintenance automation kinds, and `discloseContent`. The grants are
+   defined in `BB_ACCESS`.
    Other clients are kept and an existing `bb` token is reused. An unsafe or
    invalid existing file is refused, never replaced. The merged file is
    validated with `loadPolicy` before it is written atomically as an owner-only
