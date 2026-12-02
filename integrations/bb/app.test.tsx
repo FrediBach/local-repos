@@ -61,7 +61,7 @@ describe('Local Repos tab', () => {
 
   it.each([
     ['helper-offline', /not running/],
-    ['mcp-disabled', /Enable MCP access/],
+    ['mcp-disabled', /Finish setup in Local Repos/],
     ['no-credential', /Credential needed/],
     ['unauthorized', /Credential rejected/],
     ['outside-roots', /not shared with bb/],

@@ -7,12 +7,33 @@ import { authenticate, type McpPolicy } from './policy'
 import { createReadServer } from './server'
 import { GitReads } from './git'
 
-export function mountMcp(app: Express, application: HelperApplication, policy: McpPolicy) {
+/** The active MCP policy. Replacing it applies new clients and grants without a restart. */
+export class McpPolicyHolder {
+  constructor(public current?: McpPolicy) {}
+  set(policy: McpPolicy | undefined) { this.current = policy }
+}
+
+/**
+ * Always mounted: without a policy, requests fall through to the REST stack
+ * exactly as if MCP were absent (GET 404, other methods need the REST header).
+ */
+export function mountMcp(app: Express, application: HelperApplication, holder: McpPolicyHolder) {
   const git = new GitReads(application.index)
   const dev = new DevReads(application)
-  const handlers = new Map(policy.clients.map(({ principal }) => [principal.id, toNodeHandler(createMcpHandler(() => createReadServer(application, principal, git, dev), { legacy: 'stateless', maxRequestBodySize: 16 * 1024 }))]))
+  const handlerSets = new WeakMap<McpPolicy, Map<string, ReturnType<typeof toNodeHandler>>>()
+  const handlersFor = (policy: McpPolicy) => {
+    let handlers = handlerSets.get(policy)
+    if (!handlers) {
+      handlers = new Map(policy.clients.map(({ principal }) => [principal.id, toNodeHandler(createMcpHandler(() => createReadServer(application, principal, git, dev), { legacy: 'stateless', maxRequestBodySize: 16 * 1024 }))]))
+      handlerSets.set(policy, handlers)
+    }
+    return handlers
+  }
   const active = new Map<string, number>()
   app.all('/mcp', (request, response, next) => {
+    const policy = holder.current
+    if (!policy) { next(); return }
+    const handlers = handlersFor(policy)
     const principal = authenticate(policy, request.get('authorization'))
     if (!principal) { response.status(401).json({ error: 'MCP authentication required.' }); return }
     if ((active.get(principal.id) ?? 0) >= 4) { response.status(429).json({ error: 'MCP concurrent request limit reached.' }); return }

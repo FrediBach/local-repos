@@ -62,6 +62,7 @@ Project paths below are relative to `/api/projects/:id`.
 | Storage | `POST /storage` | Runtime and storage service |
 | Preview | `POST /screenshot`, `GET /api/screenshots/:filename` | Runtime and preview services |
 | Desktop integration | `POST /open`, `/run-script` | Runtime and script service |
+| bb plugin setup | `GET /api/integrations/bb`, `POST /api/integrations/bb/setup` | [`bb-integration.ts`](../server/bb-integration.ts) |
 
 `HelperError` carries an HTTP status and a user-facing message. Unknown errors
 are logged by the helper and returned as a generic 500 response. Invalid JSON
@@ -403,13 +404,17 @@ Both REST scans and MCP discovery use this service. `createApp()` returns it as
 Shutdown closes runtime resources, rejects new work, and waits for discovery
 and admitted operations. The static app and Vite proxy do not expose `/mcp`.
 
-MCP is absent unless `LOCAL_REPOS_MCP_CONFIG` names a valid, owner-only local
+MCP is absent unless a valid, owner-only policy file is loaded. The file is the one
+`LOCAL_REPOS_MCP_CONFIG` names, or else `~/.config/local-repos/mcp.json` if it
+exists. An invalid default file only logs a warning. The policy must be a local
 configuration file outside the configured roots. [`mcp/policy.ts`](../server/mcp/policy.ts)
 canonicalizes roots, validates unique clients and credentials, and loads immutable
 per-client grants. Defaults are `read`, `discovery`, and `git`; `analysis`,
 `preview`, `network`, `project-execution`, and `development` require explicit configuration.
-Restart to apply policy changes
-or revoke credentials. README, preview, and log content disclosure defaults off;
+[`McpPolicyHolder`](../server/mcp/http.ts) keeps `/mcp` mounted and swaps the
+policy at runtime. Without a policy, requests fall through to the REST stack
+exactly as if MCP were absent. Only bb setup (below) replaces the policy live.
+Restart to apply hand-edited policy changes or revoke credentials. README, preview, and log content disclosure defaults off;
 absolute path disclosure defaults off. These settings are disclosure choices,
 not a sandbox or a guarantee that repository text contains no secrets.
 
@@ -635,3 +640,39 @@ project-relative paths and counts for at most ten qualifying files overall and
 per type. The existing scan reservations, registration, and
 workspace snapshots carry these metrics; no endpoint or subprocess is added.
 See [the user-facing counting rules and limits](../README.md#code-metrics).
+
+## bb plugin setup
+
+[`bb-integration.ts`](../server/bb-integration.ts) backs **Settings → Integrations**.
+The status read is a GET. It never changes anything and reads only:
+
+- bb's data directory (`BB_DATA_DIR` or `~/.bb`): the CLI launcher and the
+  recorded loopback server URL;
+- bb's loopback `/api/v1/system/version` and `/api/v1/plugins`;
+- the active MCP policy;
+- whether the credential file exists.
+
+Setup takes only `rootPath`. That folder must canonically equal a root the
+helper has scanned. The browser re-registers the workspace once if the helper
+restarted. One setup runs at a time.
+
+Setup refuses to start unless:
+
+- bb is installed, running, and at least the plugin's `engines.bb`;
+- this checkout contains `integrations/bb`.
+
+Setup then:
+
+1. Merges a `bb` client with `read` and `git` grants into the policy file.
+   Other clients are kept and an existing `bb` token is reused. An unsafe or
+   invalid existing file is refused, never replaced. The merged file is
+   validated with `loadPolicy` before it is written atomically as an owner-only
+   file in a `0700` directory.
+2. Writes `~/.config/local-repos/bb-client.json`.
+3. Swaps the live MCP policy.
+4. Runs `npm ci --ignore-scripts` in `integrations/bb` when its installed
+   lockfile is older.
+5. Runs `<dataDir>/bin/bb plugin install <integrations/bb> --yes --json`.
+
+Every path and command is fixed by the helper, with no shell, and with
+deadlines and output limits. The response streams NDJSON progress like scans.

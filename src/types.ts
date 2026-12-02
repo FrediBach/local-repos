@@ -423,3 +423,36 @@ export interface Workspace extends ScanResult {
   mode: 'browser' | 'helper'
   handle?: FileSystemDirectoryHandle
 }
+
+/** State of the optional bb plugin integration, read by the helper. */
+export interface BbIntegrationStatus {
+  bb: {
+    /** `not-installed`: no bb CLI launcher; `not-running`: launcher present but no server answers. */
+    state: 'not-installed' | 'not-running' | 'running'
+    version?: string
+    requiredVersion: string
+    compatible: boolean
+  }
+  plugin: {
+    /** Whether this checkout includes the plugin source (integrations/bb). */
+    available: boolean
+    state: 'not-installed' | 'running' | 'disabled' | 'failed' | 'other-source' | 'unknown'
+    detail?: string
+  }
+  mcp: {
+    enabled: boolean
+    configPath: string
+    /** The `bb` client exists in the active policy. */
+    client: boolean
+    /** Absolute roots shared with the `bb` client. */
+    roots: string[]
+  }
+  credential: { present: boolean; path: string }
+  ready: boolean
+}
+
+export interface BbIntegrationSetupResult {
+  status: BbIntegrationStatus
+  /** Plain-language record of what setup changed, in order. */
+  changes: string[]
+}

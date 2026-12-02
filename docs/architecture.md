@@ -201,8 +201,9 @@ An optional authenticated `/mcp` endpoint uses the same helper registry and
 runtime as REST. It exposes metadata discovery, bounded snapshot/report reads,
 and local Git queries under per-client configured root grants. A stdio bridge
 connects to that helper; it never starts another scanner or process manager.
-Configuration and credentials live outside scanned roots and are loaded only
-when explicitly enabled. No MCP route is proxied by Vite or deployed to Vercel.
+Configuration and credentials live outside scanned roots. They are loaded from
+`LOCAL_REPOS_MCP_CONFIG` or the default `~/.config/local-repos/mcp.json`, and
+bb setup can enable them in a running helper. No MCP route is proxied by Vite or deployed to Vercel.
 
 The application owns current root membership independently of additive registry
 entries, a random boot identity, monotonic revisions, and bounded operation

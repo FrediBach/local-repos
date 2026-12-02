@@ -22,9 +22,10 @@ interface Props {
   onConnect: () => void
   onHelp: () => void
   backup: ComponentProps<typeof SettingsDialog>['backup']
+  helperRoot?: string
 }
 
-export function WorkspaceTopbar({ activity, settingsTriggerRef, page, stack, filter, hasFilters, hosted, online, connected, busy, onConnect, onHelp, backup, customFilterName }: Props) {
+export function WorkspaceTopbar({ activity, settingsTriggerRef, page, stack, filter, hasFilters, hosted, online, connected, busy, onConnect, onHelp, backup, customFilterName, helperRoot }: Props) {
   return <header className="topbar">
     <WorkspaceBreadcrumb page={page} stack={stack} filter={filter} hasFilters={hasFilters} customFilterName={customFilterName} />
     <div className={`topbar-actions ${hosted ? 'hosted-topbar-actions' : ''}`}>
@@ -36,7 +37,7 @@ export function WorkspaceTopbar({ activity, settingsTriggerRef, page, stack, fil
         <ThemeControl />
         <span className="topbar-utility-divider" aria-hidden="true" />
         <button type="button" className="workspace-info-button" aria-label="Workspace info" title="Workspace info" onClick={onHelp}><CircleHelp size={17} aria-hidden="true" /></button>
-        <SettingsDialog backup={backup} triggerRef={settingsTriggerRef} />
+        <SettingsDialog backup={backup} triggerRef={settingsTriggerRef} helperRoot={helperRoot} />
       </div>
     </div>
   </header>

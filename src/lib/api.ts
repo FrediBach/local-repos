@@ -1,4 +1,4 @@
-import type { GitDay, GitDayQuery, GitHistory, GitHistoryQuery, GitPushStatus, RepoProject, RepositoryGitDay, RepositoryGitHistory, RepositoryGitPushStatus, RepositoryGitScope, ScanProgressReporter, ScanResult } from '@/types'
+import type { BbIntegrationSetupResult, BbIntegrationStatus, GitDay, GitDayQuery, GitHistory, GitHistoryQuery, GitPushStatus, RepoProject, RepositoryGitDay, RepositoryGitHistory, RepositoryGitPushStatus, RepositoryGitScope, ScanProgressReporter, ScanResult } from '@/types'
 
 let helperWorkspacePath: string | undefined
 let registration: { path: string; promise: Promise<ScanResult> } | undefined
@@ -63,7 +63,7 @@ export async function api<T>(path: string, body?: unknown, retry = true, onProgr
     method: body === undefined ? 'GET' : 'POST',
     headers: { 'Content-Type': 'application/json', 'X-Local-Repos': '1', ...(onProgress ? { Accept: 'application/x-ndjson' } : {}) },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    signal: AbortSignal.timeout(path.endsWith('fix-vulnerability') ? 540_000 : path.endsWith('update-packages') ? 420_000 : /(?:screenshot|lighthouse)$/.test(path) ? 240_000 : /(?:audit|outdated|unused|react-doctor|delete-node-modules)$/.test(path) ? 150_000 : 60_000),
+    signal: AbortSignal.timeout(path.endsWith('integrations/bb/setup') ? 900_000 : path.endsWith('fix-vulnerability') ? 540_000 : path.endsWith('update-packages') ? 420_000 : /(?:screenshot|lighthouse)$/.test(path) ? 240_000 : /(?:audit|outdated|unused|react-doctor|delete-node-modules)$/.test(path) ? 150_000 : 60_000),
   })
   let data: T
   let failure: HelperError | undefined
@@ -108,4 +108,17 @@ export function originUrl(origin?: string): string | undefined {
   if (!origin) return
   const normalized = origin.replace(/^git@([^:]+):/, 'https://$1/').replace(/^ssh:\/\/git@/, 'https://').replace(/\.git$/, '')
   try { const url = new URL(normalized); if (url.protocol === 'https:' || url.protocol === 'http:') { url.username = ''; url.password = ''; return url.toString() } } catch { /* Not a web remote. */ }
+}
+
+export const readBbIntegration = () => api<BbIntegrationStatus>('/integrations/bb')
+export async function setupBbIntegration(rootPath: string, onProgress?: ScanProgressReporter) {
+  const run = () => api<BbIntegrationSetupResult>('/integrations/bb/setup', { rootPath }, false, onProgress)
+  try { return await run() }
+  catch (error) {
+    // A restarted helper has forgotten the connected folder: register it once, then retry.
+    if (!(error instanceof HelperError && error.status === 409 && error.message.startsWith('Scan this folder'))) throw error
+    onProgress?.({ phase: 'Reconnecting to the workspace', detail: 'Restoring the helper’s project registrations before setup.' })
+    await registerHelperWorkspace(rootPath, onProgress)
+    return run()
+  }
 }

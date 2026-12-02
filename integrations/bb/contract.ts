@@ -5,7 +5,7 @@ import { z } from 'zod'
 
 export const DEFAULT_HELPER_URL = 'http://127.0.0.1:4318'
 export const DEFAULT_UI_URL = 'http://127.0.0.1:5180'
-export const DEFAULT_CREDENTIAL_FILE = '~/.config/local-repos/mcp-client.json'
+export const DEFAULT_CREDENTIAL_FILE = '~/.config/local-repos/bb-client.json'
 
 const text = z.string().max(4096)
 

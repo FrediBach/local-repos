@@ -1,7 +1,8 @@
 import { z } from 'zod'
 import express, { type NextFunction, type Request, type Response } from 'express'
 import { HelperApplication } from './application'
-import { mountMcp } from './mcp/http'
+import { McpPolicyHolder, mountMcp } from './mcp/http'
+import { BbIntegration, type BbIntegrationOptions } from './bb-integration'
 import type { McpPolicy } from './mcp/policy'
 import { HelperError } from './scanner'
 import { readGitHistory } from './git-history'
@@ -27,8 +28,9 @@ function isLoopbackHost(host: string): boolean {
   }
 }
 
-export function createApp(options: { allowedOrigins?: string[]; mcpPolicy?: McpPolicy; operationLogger?: (event: object) => void } = {}) {
+export function createApp(options: { allowedOrigins?: string[]; mcpPolicy?: McpPolicy; operationLogger?: (event: object) => void; bb?: BbIntegrationOptions } = {}) {
   const app = express()
+  const mcp = new McpPolicyHolder(options.mcpPolicy)
   const application = new HelperApplication(options.operationLogger)
   const { registry, runtime, workspaces } = application
   const configuredOrigin = process.env.LOCAL_REPOS_UI_ORIGIN
@@ -45,7 +47,7 @@ export function createApp(options: { allowedOrigins?: string[]; mcpPolicy?: McpP
     response.setHeader('Cache-Control', 'no-store')
     next()
   })
-  if (options.mcpPolicy) mountMcp(app, application, options.mcpPolicy)
+  mountMcp(app, application, mcp)
   app.use((request, response, next) => {
     if (request.method !== 'GET' && request.method !== 'HEAD' && request.get('X-Local-Repos') !== '1') {
       response.status(403).json({ error: 'Missing local application request header.' })
@@ -55,6 +57,9 @@ export function createApp(options: { allowedOrigins?: string[]; mcpPolicy?: McpP
   })
   app.use(express.json({ limit: '16kb' }))
   app.get('/api/health', (_request, response) => response.json({ ok: true, platform: process.platform }))
+  const bb = new BbIntegration(application, mcp, { helperPort: HELPER_PORT, ...options.bb })
+  app.get('/api/integrations/bb', async (_request, response) => { response.json(await bb.status()) })
+  app.post('/api/integrations/bb/setup', async (request, response) => respondWithScan(request, response, onProgress => bb.setup(request.body?.rootPath, onProgress)))
   app.post('/api/scan', async (request, response) => {
     await respondWithScan(request, response, async onProgress => {
       return application.scan(request.body?.path, onProgress)
@@ -147,5 +152,5 @@ export function createApp(options: { allowedOrigins?: string[]; mcpPolicy?: McpP
     const failure = scanError(error)
     response.status(failure.status).json({ error: failure.error })
   })
-  return { app, registry, runtime, application }
+  return { app, registry, runtime, application, mcp, bb }
 }

@@ -306,7 +306,7 @@ function WorkspaceApp() {
       onInstall={installPrompt ? async () => { await installPrompt.prompt(); await installPrompt.userChoice; setInstallPrompt(undefined) } : undefined} />
 
     <main className="main-content" id="projects" tabIndex={-1}>
-      <WorkspaceTopbar activity={commitActivity.activity} settingsTriggerRef={settingsTriggerRef} page={page} stack={stack} filter={filter} hasFilters={hasFilters} hosted={hosted} online={online}
+      <WorkspaceTopbar helperRoot={workspace?.mode === 'helper' && !hosted ? workspace.rootPath : undefined} activity={commitActivity.activity} settingsTriggerRef={settingsTriggerRef} page={page} stack={stack} filter={filter} hasFilters={hasFilters} hosted={hosted} online={online}
         customFilterName={activeCustomFilter?.name}
         connected={!!workspace} busy={!!busy} onConnect={() => { setConnectError(''); setConnectOpen(true) }}
         onHelp={() => setHelpOpen(true)} backup={{ ready: tagsReady && cacheReady, busy: !!busy, connected: !!workspace, onExport: () => createConfigBackup(settings, readThemePreference(), workspace?.projects ?? [], favorites, projectTags), onImport: importConfig }} />

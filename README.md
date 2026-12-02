@@ -621,6 +621,10 @@ Start the helper with the configuration path in its environment:
 LOCAL_REPOS_MCP_CONFIG="$HOME/.config/local-repos/mcp.json" npm run helper
 ```
 
+Without the variable, the helper loads `~/.config/local-repos/mcp.json` when that
+file exists. An invalid default file is ignored with a warning, while an invalid
+file named by the variable stops the helper.
+
 Use the same environment variable with `npm run app` to start the built UI too
 (run `npm run build` first). The endpoint is `http://127.0.0.1:4318/mcp`, with an `Authorization: Bearer <token>`
 header on every request. Credentials are loaded at startup; restart after changing
@@ -721,9 +725,23 @@ are unaffected.
 [`integrations/bb`](integrations/bb) is a [bb](https://getbb.app/) plugin. It
 adds a Local Repos tab beside each bb thread whose checkout Local Repos knows.
 The tab shows Git, dev-server, report, finding, and script information for that
-checkout. The plugin connects as a dedicated MCP client, so set up MCP access
-above first. Installation and credential steps are in the
-[plugin README](integrations/bb/README.md).
+checkout.
+
+To set it up, start bb (0.51 or newer), connect a folder through the local
+helper, and open **Settings → Integrations → Set up bb**. Setup checks bb, then:
+
+1. Adds a read-only `bb` MCP client (`read` and `git`) for the connected folder
+   to `~/.config/local-repos/mcp.json`, or to the file named by
+   `LOCAL_REPOS_MCP_CONFIG`. It creates the file if needed. Other clients are
+   kept, and an existing `bb` token is reused.
+2. Saves the matching credential to `~/.config/local-repos/bb-client.json`.
+   Both files are owner-only.
+3. Enables MCP in the running helper without a restart.
+4. Installs the plugin's dependencies, then installs the plugin with bb's own
+   CLI (`~/.bb/bin/bb plugin install`).
+
+Run setup again to add another folder or to repair the installation. Manual
+steps and plugin settings are in the [plugin README](integrations/bb/README.md).
 
 ## Architecture
 

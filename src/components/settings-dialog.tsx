@@ -9,14 +9,15 @@ import { SettingsInterface } from './settings-interface'
 import { SettingsCustomFilters } from './settings-custom-filters'
 import { desktopPlatforms, editors, gitClients, terminals, type TerminalId, type EditorId, type GitClientId } from '@/lib/desktop-apps'
 import { ConfigBackupPanel, type ConfigBackupControls } from './config-backup'
+import { BbIntegrationPanel } from './bb-integration-panel'
 import './settings-dialog.css'
 
-const tabs = ['badges', 'filters', 'customFilters', 'watcher', 'interface', 'applications', 'backup'] as const
+const tabs = ['badges', 'filters', 'customFilters', 'watcher', 'interface', 'applications', 'integrations', 'backup'] as const
 type SettingsTab = typeof tabs[number]
-const labels = { badges: 'Badges & scores', filters: 'Filter thresholds', customFilters: 'Custom filters', watcher: 'Watcher', interface: 'Interface', applications: 'Applications', backup: 'Backup' }
+const labels = { badges: 'Badges & scores', filters: 'Filter thresholds', customFilters: 'Custom filters', watcher: 'Watcher', interface: 'Interface', applications: 'Applications', integrations: 'Integrations', backup: 'Backup' }
 const fieldTabs = (key: SettingsErrorKey): SettingsTab => key === 'customFilters' ? 'customFilters' : key === 'pushReminderTime' || key === 'commitActivityAuthor' ? 'interface' : key.startsWith('watcher') ? 'watcher' : key.includes('Activity') || key === 'largeProjectGiB' || key === 'heavyNodeModulesMiB' ? 'filters' : key.endsWith('Limit') || key.endsWith('Seconds') ? 'interface' : 'badges'
 
-export function SettingsDialog({ backup, triggerRef }: { backup: ConfigBackupControls; triggerRef?: Ref<HTMLButtonElement> }) {
+export function SettingsDialog({ backup, triggerRef, helperRoot }: { backup: ConfigBackupControls; triggerRef?: Ref<HTMLButtonElement>; helperRoot?: string }) {
   const { settings, saveSettings } = useSettings()
   const [open, setOpen] = useState(false)
   const [draft, setDraft] = useState(settings)
@@ -69,6 +70,7 @@ export function SettingsDialog({ backup, triggerRef }: { backup: ConfigBackupCon
         </div>
         <div className="settings-body" role="tabpanel" id={`${id}-panel`} aria-labelledby={`${id}-${tab}`} tabIndex={0} key={tab}>
           {tab === 'customFilters' && <SettingsCustomFilters filters={draft.customFilters} submitted={submitted} onChange={customFilters => { setDraft(current => ({ ...current, customFilters })); setSaveError('') }} />}
+          {tab === 'integrations' && <BbIntegrationPanel rootPath={helperRoot} onWorkingChange={setTransferring} />}
           {tab === 'backup' && <ConfigBackupPanel {...backup} onWorkingChange={setTransferring} onImported={value => { setDraft(value.settings); setSubmitted(false); setSaveError('') }} />}
           {tab === 'applications' && <fieldset className="settings-section"><legend>Open projects with</legend>
             <p>Choose the editor and Git client for project menus and detail buttons, and the terminal for running scripts. Applications must be installed on the computer running the local helper.</p>
@@ -131,7 +133,7 @@ export function SettingsDialog({ backup, triggerRef }: { backup: ConfigBackupCon
             </fieldset>
           </>}
         </div>
-        <SettingsFooter backup={tab === 'backup'} transferring={transferring} saveError={saveError} invalid={submitted && Object.keys(errors).length > 0}
+        <SettingsFooter backup={tab === 'backup'} integrations={tab === 'integrations'} transferring={transferring} saveError={saveError} invalid={submitted && Object.keys(errors).length > 0}
           onClose={() => changeOpen(false)} onCancel={() => setOpen(false)}
           onReset={() => { setDraft({ ...defaultSettings, auditColors: { ...defaultSettings.auditColors } }); setSubmitted(false); setSaveError('') }} />
       </form>
@@ -139,8 +141,9 @@ export function SettingsDialog({ backup, triggerRef }: { backup: ConfigBackupCon
   </Dialog>
 }
 
-function SettingsFooter({ backup, transferring, saveError, invalid, onClose, onCancel, onReset }: {
+function SettingsFooter({ backup, integrations, transferring, saveError, invalid, onClose, onCancel, onReset }: {
   backup: boolean
+  integrations: boolean
   transferring: boolean
   saveError: string
   invalid: boolean
@@ -148,7 +151,7 @@ function SettingsFooter({ backup, transferring, saveError, invalid, onClose, onC
   onCancel: () => void
   onReset: () => void
 }) {
-  return backup ? <div className="settings-footer"><Button type="button" variant="outline" size="sm" disabled={transferring} onClick={onClose}>Close</Button><p>Backups contain preferences and repository identifiers. Project files, previews, and scan results stay on this device.</p></div> : <div className="settings-footer">
+  return backup || integrations ? <div className="settings-footer"><Button type="button" variant="outline" size="sm" disabled={transferring} onClick={onClose}>Close</Button><p>{integrations ? 'Integration setup runs through the local helper on this computer and applies immediately.' : 'Backups contain preferences and repository identifiers. Project files, previews, and scan results stay on this device.'}</p></div> : <div className="settings-footer">
     {(saveError || invalid) && <p role="alert" className="settings-save-error">{saveError || 'Correct the highlighted values before saving.'}</p>}
     <div className="settings-footer-actions"><Button type="button" variant="ghost" size="sm" onClick={onReset}><RotateCcw size={14} />Reset defaults</Button><div><Button type="button" variant="outline" size="sm" onClick={onCancel}>Cancel</Button><Button type="submit" size="sm">Save settings</Button></div></div>
     <p>Saved in this browser. Changes apply immediately after saving.</p>

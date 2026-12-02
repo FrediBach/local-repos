@@ -40,14 +40,30 @@ a folder that is exactly a project root.
 
 ## Set up
 
-1. **Enable MCP in Local Repos** with a dedicated `bb` client. Generate a token:
+### From Local Repos (recommended)
+
+1. Start bb (0.51 or newer) on this computer.
+2. Start Local Repos with `npm run app` and connect your projects folder.
+3. Open **Settings → Integrations** and choose **Set up bb**.
+
+Setup gives a read-only `bb` MCP client access to that folder, saves its
+credential, enables MCP in the running helper, and installs this plugin through
+bb. Run it again to share another folder. The steps are listed in the
+[main README](../../README.md#use-with-bb).
+
+### Manually
+
+Use these steps when bb threads run on another machine, or to choose your own
+grants.
+
+1. Generate a token:
 
    ```sh
    node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"
    ```
 
-   Add the client to your owner-only Local Repos MCP configuration, for
-   example `~/.config/local-repos/mcp.json` (see
+   Add a `bb` client to the owner-only Local Repos MCP configuration,
+   `~/.config/local-repos/mcp.json` (see
    [Optional MCP access](../../README.md#optional-mcp-access)):
 
    ```json
@@ -62,26 +78,20 @@ a folder that is exactly a project root.
    `read` is required. `git` adds branch, push state, and commits. Use a
    separate client ID: each client can run only one MCP operation at a time.
 
-2. **Create the credential file** on each machine where bb runs threads:
+2. Create the credential file on each machine where bb runs threads:
 
    ```sh
    mkdir -p ~/.config/local-repos
-   printf '{"url":"http://127.0.0.1:4318/mcp","token":"%s"}\n' '<the token>' > ~/.config/local-repos/mcp-client.json
-   chmod 600 ~/.config/local-repos/mcp-client.json
+   printf '{"url":"http://127.0.0.1:4318/mcp","token":"%s"}\n' '<the token>' > ~/.config/local-repos/bb-client.json
+   chmod 600 ~/.config/local-repos/bb-client.json
    ```
 
-   The file uses the same format as the Local Repos stdio bridge. The plugin
-   rejects it if it is a symlink, readable by others, or points anywhere other
-   than `127.0.0.1`.
+   The plugin rejects the file if it is a symlink, readable by others, or points
+   anywhere other than `127.0.0.1`.
 
-3. **Start Local Repos** with MCP enabled, then scan or connect your projects
-   folder in the Local Repos UI:
+3. Restart Local Repos, then scan or connect your projects folder.
 
-   ```sh
-   LOCAL_REPOS_MCP_CONFIG="$HOME/.config/local-repos/mcp.json" npm run app
-   ```
-
-4. **Install the plugin** in bb from this directory:
+4. Install the plugin from this directory:
 
    ```sh
    cd integrations/bb
@@ -91,9 +101,9 @@ a folder that is exactly a project root.
 
    Use `bb plugin dev` to rebuild and reload while editing.
 
-Open **Settings → Plugins → Local Repos** for the connection check. It shows,
-for each machine, whether the helper, MCP, and credential work, and which grants
-the `bb` client has.
+Open **Settings → Plugins → Local Repos** in bb for the connection check. It
+shows, for each machine, whether the helper, MCP, and credential work, and which
+grants the `bb` client has.
 
 ## Settings
 
@@ -101,7 +111,7 @@ the `bb` client has.
 | --- | --- | --- |
 | Helper URL | `http://127.0.0.1:4318` | Loopback address of the helper on each machine. |
 | Local Repos URL | `http://127.0.0.1:5180` | Opened by **Open in Local Repos** (`/?project=<id>`). |
-| Credential file | `~/.config/local-repos/mcp-client.json` | Read on the machine that owns the checkout. |
+| Credential file | `~/.config/local-repos/bb-client.json` | Read on the machine that owns the checkout. |
 | Appearance | Local Repos palette | Or **Match bb theme** for custom bb palettes. |
 | Always show the tab | Off | Show setup guidance even when the helper is not running. |
 

@@ -55,13 +55,13 @@ export function StateNotice({ workspace, result }: Pick<PanelProps, 'workspace' 
     case 'not-local-repos':
       return <Notice icon={<AlertTriangle {...iconProps} />} title="Unexpected service on the helper port">{message}<p>Check the Helper URL in this plugin's settings.</p></Notice>
     case 'mcp-disabled':
-      return <Notice icon={<KeyRound {...iconProps} />} title="Enable MCP access in Local Repos"><p>Restart the helper with <code>LOCAL_REPOS_MCP_CONFIG</code> pointing to a config file that has a <code>bb</code> client. See the plugin README.</p></Notice>
+      return <Notice icon={<KeyRound {...iconProps} />} title="Finish setup in Local Repos"><p>In Local Repos, open <strong>Settings → Integrations</strong> and choose <strong>Set up bb</strong>.</p></Notice>
     case 'no-credential':
-      return <Notice icon={<KeyRound {...iconProps} />} title="Credential needed">{message}<p>Create the client file with the <code>bb</code> token from your Local Repos MCP config, then <code>chmod 600</code> it.</p></Notice>
+      return <Notice icon={<KeyRound {...iconProps} />} title="Credential needed">{message}<p>In Local Repos, open <strong>Settings → Integrations</strong> and choose <strong>Set up bb</strong>.</p></Notice>
     case 'unauthorized':
       return <Notice icon={<KeyRound {...iconProps} />} title="Credential rejected">{message}</Notice>
     case 'outside-roots':
-      return <Notice icon={<FolderSearch {...iconProps} />} title="Folder not shared with bb">{message}<p>Add the parent folder to the <code>bb</code> client's <code>roots</code> and restart the helper.</p></Notice>
+      return <Notice icon={<FolderSearch {...iconProps} />} title="Folder not shared with bb">{message}<p>Connect that folder in Local Repos, then run <strong>Settings → Integrations → Set up bb</strong> again.</p></Notice>
     case 'not-scanned':
       return <Notice icon={<FolderSearch {...iconProps} />} title="Not scanned yet">{message}<p>Open Local Repos and connect or rescan the folder.</p></Notice>
     case 'not-found':
