@@ -174,3 +174,61 @@ describe('Local Repos actions', () => {
     await waitFor(() => expect(slot.inspection.composer.text).toContain('Critical vulnerability'))
   })
 })
+
+describe('Local Repos project details', () => {
+  const day = (offset: number) => new Date(Date.now() - offset * 86_400_000).toISOString().slice(0, 10)
+  const reads = (request: { read: { type: string; section?: string; cursor?: string } }) => {
+    const { read } = request
+    if (read.type === 'code-metrics') return { ok: true, data: { available: true, totalLines: 1200, totalFiles: 30, partial: false, warnings: [], fileStatistics: { average: 40, median: 25, max: 600 }, languages: [{ name: 'TypeScript', lines: 1000, files: 20 }, { name: 'CSS', lines: 200, files: 10 }], largestFiles: [{ path: 'src/big.ts', language: 'TypeScript', lines: 600 }] } }
+    if (read.type === 'documents') return { ok: true, data: { files: [{ path: 'docs/intro.md', available: true, bytes: 20 }, { path: 'docs/huge.md', available: false, unavailable: 'Larger than 128 KiB.' }], warnings: [] } }
+    if (read.type === 'history' && read.section === 'activity') return { ok: true, data: { rows: read.cursor ? { items: [{ date: day(2), count: 3 }], nextCursor: null, total: 2 } : { items: [{ date: day(0), count: 2 }], nextCursor: 'next', total: 2 } } }
+    if (read.type === 'history' && read.section === 'commits') return { ok: true, data: { available: true, shallow: false, rows: read.cursor ? { items: [{ hash: 'b'.repeat(40), author: 'Ada', email: 'a@x', committedAt: readAt, message: 'Second page' }], nextCursor: null, total: 2 } : { items: [{ hash: 'a'.repeat(40), author: 'Ada', email: 'a@x', committedAt: readAt, message: 'First page' }], nextCursor: 'c2', total: 2 } } }
+    return { ok: false, code: 'UNEXPECTED', message: read.type }
+  }
+  const detailed: ProjectView = { ...project, author: 'Ada', license: 'MIT', homepage: 'https://example.com', aiInstructionFiles: ['AGENTS.md'], relatedCount: 2, worktrees: [{ projectId: project.id, role: 'main', branch: 'main', dirty: true }, { projectId: 'f'.repeat(20), role: 'linked', branch: 'feature', dirty: false }] }
+  const withTools = (tools: string[]) => renderSlot({ component: LocalReposTab }, { threadId: 'thr_1', environment: { id: 'env_1' } } as never, {
+    experimental_rpcContract: rpcContract,
+    rpc: { projectView: () => ({ workspace: 'ready', result: { state: 'ready', readAt, helper: { ...helper, tools }, project: detailed }, uiUrl: 'http://127.0.0.1:5180' }), detect: () => ({ visible: true, state: 'online' }), connectionCheck: () => ({ hosts: [] }), read: reads } as never,
+  })
+
+  it('shows metadata, worktrees, code metrics and documentation', async () => {
+    const slot = withTools(['get_code_metrics', 'list_documents', 'get_git_history'])
+    await slot.findByRole('heading', { name: 'app' })
+    expect(slot.getByText('MIT')).toBeTruthy()
+    expect(slot.getByText('by Ada')).toBeTruthy()
+    expect(slot.getByText('2 related packages')).toBeTruthy()
+    // The workspace is the project, so files open in bb.
+    expect(slot.getByText('AGENTS.md').closest('a')).toBeTruthy()
+    const worktrees = slot.getByRole('region', { name: 'Worktrees' })
+    expect(worktrees.textContent).toContain('feature')
+    expect(worktrees.textContent).toContain('This project')
+    const code = await slot.findByRole('region', { name: 'Code' })
+    expect(code.textContent).toContain('1,200')
+    expect(code.textContent).toContain('83% · 1,000')
+    const docs = await slot.findByRole('region', { name: 'Documentation' })
+    expect(docs.textContent).toContain('Larger than 128 KiB.')
+    expect((await slot.findByRole('img', { name: /Commit activity: 5 commits/ }))).toBeTruthy()
+  })
+
+  it('pages through commits', async () => {
+    const slot = withTools(['get_git_history'])
+    await slot.findByRole('heading', { name: 'app' })
+    const summary = [...slot.container.querySelectorAll('.lr-details > summary')].find(node => node.textContent === 'All commits') as HTMLElement
+    const details = summary.parentElement as HTMLDetailsElement
+    details.open = true
+    fireEvent(details, new Event('toggle'))
+    expect(await slot.findByText('First page')).toBeTruthy()
+    fireEvent.click(slot.getByRole('button', { name: 'Load more' }))
+    expect(await slot.findByText('Second page')).toBeTruthy()
+    expect(slot.queryByRole('button', { name: 'Load more' })).toBeNull()
+    expect(slot.getByText('2 of 2')).toBeTruthy()
+  })
+
+  it('hides sections the grant does not cover', async () => {
+    const slot = withTools([])
+    await slot.findByRole('heading', { name: 'app' })
+    expect(slot.queryByRole('region', { name: 'Code' })).toBeNull()
+    expect(slot.queryByRole('region', { name: 'Documentation' })).toBeNull()
+    expect(slot.queryByRole('img', { name: /Commit activity/ })).toBeNull()
+  })
+})

@@ -337,7 +337,7 @@ describe('authenticated MCP read release', () => {
     await project('alpha'); await project('beta')
     const client = await connect(modern)
     const catalog = await client.listTools()
-    expect(catalog.tools.length).toBe(20)
+    expect(catalog.tools.length).toBe(23)
     expect(catalog.tools.every(tool => !!tool.outputSchema && tool.inputSchema.additionalProperties === false)).toBe(true)
     expect(catalog.tools.some(tool => /run_check|start_dev|apply_/.test(tool.name))).toBe(false)
     const roots = await call(client, 'list_roots')
@@ -414,6 +414,40 @@ describe('authenticated MCP read release', () => {
     const result = await call(networked, 'get_operation_result', { operationId: accepted.data.operationId })
     expect(result.data.rows.items[0]).toMatchObject({ kind: 'remote-activity', projectId: id, issues: 3, pullRequests: 1 })
     expect((await call(networked, 'get_remote_activity', { projectId: id })).data).toMatchObject({ available: true, repository: 'https://github.com/team/remote', issues: 3, pullRequests: 1, lastAttempt: { status: 'succeeded' } })
+  })
+  it('reads cached code metrics and project documents without touching the filesystem', async () => {
+    const folder = await project('documented')
+    await mkdir(path.join(folder, 'docs', 'guides'), { recursive: true })
+    await mkdir(path.join(folder, 'src'))
+    await writeFile(path.join(folder, 'docs', 'intro.md'), '# Intro\n\nHello docs.\n')
+    await writeFile(path.join(folder, 'docs', 'guides', 'setup.md'), '# Setup\n' + 'step\n'.repeat(50))
+    await writeFile(path.join(folder, 'src', 'main.ts'), 'export const a = 1\n'.repeat(600))
+    await writeFile(path.join(folder, 'src', 'util.ts'), 'export const b = 2\n\n'.repeat(20))
+    const client = await connect()
+    await scan(client)
+    const id = (await call(client, 'resolve_path', { path: folder })).data.projectId as string
+
+    const metrics = (await call(client, 'get_code_metrics', { projectId: id })).data
+    expect(metrics).toMatchObject({ available: true, totalFiles: 3, totalLines: 621, partial: false, largestFiles: [{ path: 'src/main.ts', lines: 600 }] })
+    expect(metrics.languages[0]).toMatchObject({ lines: 620, files: 2 })
+
+    const listed = (await call(client, 'list_documents', { projectId: id })).data
+    expect(listed.files.map((file: { path: string }) => file.path).sort()).toEqual(['docs/guides/setup.md', 'docs/intro.md'])
+    expect(listed.files.every((file: { available: boolean }) => file.available)).toBe(true)
+
+    const first = (await call(client, 'read_document', { projectId: id, path: 'docs/guides/setup.md', maxBytes: 20 })).data
+    expect(first).toMatchObject({ path: 'docs/guides/setup.md', truncated: true, text: expect.stringMatching(/^# Setup/) })
+    const second = (await call(client, 'read_document', { projectId: id, path: 'docs/guides/setup.md', cursor: first.nextCursor })).data
+    expect(first.text + second.text).toBe('# Setup\n' + 'step\n'.repeat(50))
+    // Only scanned documents: no traversal into arbitrary files.
+    for (const other of ['../package.json', 'package.json', 'src/main.ts', '/etc/passwd']) {
+      expect((await call(client, 'read_document', { projectId: id, path: other })).error?.code).toBe('DOCUMENT_NOT_FOUND')
+    }
+
+    policy.clients[0].principal.discloseContent = false
+    const withheld = await connect()
+    expect((await withheld.listTools()).tools.map(tool => tool.name)).not.toContain('local_repos_read_document')
+    expect((await call(withheld, 'list_documents', { projectId: id })).data.files).toHaveLength(2)
   })
   it('isolates roots, guessed IDs, resources and operation handles across clients', async () => {
     await project('public'); await project('secret', privateRoot)
@@ -605,7 +639,7 @@ describe('authenticated MCP read release', () => {
     await client.connect(transport)
     const info = await call(client, 'get_server_info')
     expect(info.data.helperInstanceId).toBe(helper.application.helperInstanceId)
-    expect((await client.listTools()).tools.length).toBe(20)
+    expect((await client.listTools()).tools.length).toBe(23)
     expect(diagnostics).toBe('')
   })
 })

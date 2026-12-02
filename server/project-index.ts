@@ -237,6 +237,37 @@ export class ProjectIndex {
     while (Buffer.byteLength(JSON.stringify({ data: chunk.text, content: JSON.stringify(chunk.text) })) > 110 * 1024) chunk = utf8Chunk(text, offset, Math.max(4, Math.floor(Buffer.byteLength(chunk.text) / 2)))
     return { text: chunk.text, contentRevision, nextCursor: chunk.end < chunk.total ? this.cursors.encode(binding, chunk.end) : null, truncated: chunk.end < chunk.total, sourceTimestamp: p.scannedAt, available: p.readme !== undefined }
   }
+  codeMetrics(principal: Principal, projectId: string): z.infer<typeof s.codeMetrics> {
+    const metrics = this.entry(principal, projectId).project.codeMetrics
+    if (!metrics) return { available: false, totalLines: 0, totalFiles: 0, partial: false, warnings: [], languages: [], largestFiles: [] }
+    return clean({
+      available: true, scannedAt: metrics.scannedAt, totalLines: metrics.totalLines, totalFiles: metrics.totalFiles, partial: metrics.partial, warnings: metrics.warnings.slice(0, 20),
+      ...(metrics.fileStatistics ? { fileStatistics: metrics.fileStatistics } : {}),
+      languages: [...metrics.languages].sort((a, b) => b.lines - a.lines).slice(0, 50).map(language => ({ name: language.name, lines: language.lines, files: language.files, ...(language.fileStatistics ? { fileStatistics: language.fileStatistics } : {}) })),
+      largestFiles: (metrics.largestFiles ?? []).slice(0, 10),
+    }, principal)
+  }
+  documents(principal: Principal, projectId: string): z.infer<typeof s.documents> {
+    const documentation = this.entry(principal, projectId).project.documentation
+    return clean({
+      files: (documentation?.files ?? []).slice(0, 200).map(file => ({ path: file.path, available: file.content !== undefined, ...(file.content !== undefined ? { bytes: Buffer.byteLength(file.content) } : { unavailable: file.unavailable ?? 'Unavailable.' }) })),
+      warnings: (documentation?.warnings ?? []).slice(0, 20),
+    }, principal)
+  }
+  /** A UTF-8 chunk of one cached document. Never reads the filesystem. */
+  document(principal: Principal, projectId: string, query: { path: string; cursor?: string; maxBytes?: number }): z.infer<typeof s.documentChunk> {
+    if (!principal.discloseContent) throw new McpFailure('CAPABILITY_DISABLED', 'Document content disclosure is disabled.')
+    const file = this.entry(principal, projectId).project.documentation?.files.find(candidate => candidate.path === query.path)
+    if (!file) throw new McpFailure('DOCUMENT_NOT_FOUND', 'No scanned document has this path.')
+    if (file.content === undefined) throw new McpFailure('DOCUMENT_UNAVAILABLE', file.unavailable ?? 'This document could not be read during the scan.')
+    const text = cleanText(file.content, principal)
+    const contentRevision = digest(text)
+    const binding = [principal.id, this.application.helperInstanceId, projectId, 'document', query.path, contentRevision]
+    const offset = this.cursors.offset(query.cursor, binding)
+    let chunk = utf8Chunk(text, offset, query.maxBytes ?? 32 * 1024)
+    while (Buffer.byteLength(JSON.stringify({ data: chunk.text, content: JSON.stringify(chunk.text) })) > 110 * 1024) chunk = utf8Chunk(text, offset, Math.max(4, Math.floor(Buffer.byteLength(chunk.text) / 2)))
+    return { path: query.path, text: chunk.text, contentRevision, nextCursor: chunk.end < chunk.total ? this.cursors.encode(binding, chunk.end) : null, truncated: chunk.end < chunk.total }
+  }
   remoteActivity(principal: Principal, projectId: string): z.infer<typeof s.remoteActivity> {
     const project = this.entry(principal, projectId).project
     const report = project.remoteActivity

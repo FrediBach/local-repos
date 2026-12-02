@@ -465,7 +465,11 @@ directory contains it, so external tools can match their own checkouts without
 `disclosePaths`. It canonicalizes the path, requires containment in a granted
 root, and reports `not-scanned` or `not-found` for that root. Missing and
 unauthorized paths both return `PATH_OUTSIDE_ROOTS`, so the tool does not
-reveal whether a path exists. It never scans. `get_remote_activity` (`read`) returns cached public issue and
+reveal whether a path exists. It never scans. `get_code_metrics` and `list_documents` (`read`) project the
+cached `codeMetrics` and `documentation` snapshots. `read_document` additionally
+requires `discloseContent`. It returns cursor-bound UTF-8 chunks of a listed
+document only, never other paths, and its cursor is bound to the content
+digest like README cursors. `get_remote_activity` (`read`) returns cached public issue and
 pull/merge request counts. `check_remote_activity` (`analysis` and `network`)
 refreshes them as an operation through the same runtime and attempt records as
 REST. Resources expose matching metadata,

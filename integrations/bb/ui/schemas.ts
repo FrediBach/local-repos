@@ -58,3 +58,17 @@ export const branchHistory = z.object({ rows: page(z.object({ ref: text, name: t
 export const dependencies = page(z.object({ name: text, version: text, kind: text }))
 export const readme = z.object({ text, nextCursor: z.string().nullable(), truncated: z.boolean(), available: z.boolean() })
 export const devLogs = z.object({ text, truncated: z.boolean(), nextCursor: z.string().nullable(), snapshotAt: text })
+
+const fileStatistics = z.object({ average: z.number().nullable(), median: z.number().nullable(), max: z.number().nullable() })
+export const codeMetrics = z.object({
+  available: z.boolean(), scannedAt: text.optional(), totalLines: z.number(), totalFiles: z.number(), partial: z.boolean(), warnings: z.array(text),
+  fileStatistics: fileStatistics.optional(),
+  languages: z.array(z.object({ name: text, lines: z.number(), files: z.number() })),
+  largestFiles: z.array(z.object({ path: text, language: text, lines: z.number() })),
+})
+export type CodeMetrics = z.infer<typeof codeMetrics>
+export const documents = z.object({ files: z.array(z.object({ path: text, available: z.boolean(), bytes: z.number().optional(), unavailable: text.optional() })), warnings: z.array(text) })
+export const documentChunk = z.object({ path: text, text, nextCursor: z.string().nullable(), truncated: z.boolean() })
+export const commitHistory = z.object({ available: z.boolean(), shallow: z.boolean(), rows: page(z.object({ hash: text, author: text, email: text, committedAt: text, message: text })) })
+export const authorHistory = z.object({ rows: page(z.object({ name: text, email: text })) })
+export const activityHistory = z.object({ rows: page(z.object({ date: text, count: z.number() })) })

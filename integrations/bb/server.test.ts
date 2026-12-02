@@ -91,6 +91,9 @@ describe('panel actions', () => {
     expect(actionCall(projectId, { type: 'apply', kind: 'dependency-cleanup', planId })).toEqual(['delete_node_modules', { planId, requestId: expect.any(String), confirm: true }])
     expect(actionCall(projectId, { type: 'apply', kind: 'vulnerability-fix', planId })[0]).toBe('apply_vulnerability_fix')
     expect(readCall(projectId, { type: 'report', kind: 'storage' })).toEqual(['get_report', { projectId, kind: 'storage' }])
+    expect(readCall(projectId, { type: 'document', path: 'docs/a.md', cursor: 'c' })).toEqual(['read_document', { projectId, path: 'docs/a.md', cursor: 'c' }])
+    expect(readCall(projectId, { type: 'code-metrics' })).toEqual(['get_code_metrics', { projectId }])
+    expect(readCall(projectId, { type: 'history', section: 'activity' })).toEqual(['get_git_history', { projectId, section: 'activity' }])
     expect(readCall(projectId, { type: 'report', kind: 'audit', cursor: 'c1' })).toEqual(['get_report', { projectId, kind: 'audit', limit: 25, cursor: 'c1' }])
   })
 

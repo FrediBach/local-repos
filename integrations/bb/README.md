@@ -11,9 +11,13 @@ What you can do depends on the access chosen in Local Repos setup:
 | --- | --- | --- |
 | Project metadata, Git state, recent commits and branches, findings, scripts, and every report's age and result | ✓ | ✓ |
 | Report details (vulnerabilities, outdated and unused packages, React Doctor, Lighthouse) and the package list | ✓ | ✓ |
+| Author, license, homepage, related packages, AI instruction files, and worktrees | ✓ | ✓ |
+| Git activity chart for 12 weeks, all commits (paged), contributors, and branches | ✓ | ✓ |
+| Code metrics: lines, files, languages, and largest files | ✓ | ✓ |
+| Documentation files from `docs/` | ✓ (open in bb) | ✓ |
 | Run any check, including issue and pull request counts | | ✓ |
 | Start and stop the dev server; read its logs | | ✓ |
-| Capture and view the preview image; read the README | | ✓ |
+| Capture the preview from the chosen source and view it; read the README | | ✓ |
 | Patch or minor updates, vulnerability fixes, deleting `node_modules` (review the plan, then apply) | | ✓ |
 | Run a script in a bb terminal in the thread's workspace | ✓ | ✓ |
 | Hand a finding or vulnerability to the thread's agent | ✓ | ✓ |
@@ -40,6 +44,11 @@ The host worker:
 2. Reads the credential file on that machine.
 3. Calls `local_repos_resolve_path` with the thread's workspace path, then
    reads the project in parallel, at most three requests at a time.
+
+When the bb workspace is the project, or a worktree of it, file paths open in
+bb's own file preview: AI instruction files, the largest files, and documents.
+Otherwise the tab reads documents through Local Repos, which needs full
+control.
 
 Actions use the host worker's `tool` method, which accepts only the MCP tools
 listed in `allowedTools` in [`contract.ts`](contract.ts). The server maps each

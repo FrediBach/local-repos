@@ -45,6 +45,12 @@ export const projectDetail = z.object({
   version: text.optional(),
   origin: text.optional(),
   preview: z.object({ capturedAt: text, source: text }).optional(),
+  author: text.optional(),
+  license: text.optional(),
+  homepage: text.optional(),
+  aiInstructionFiles: z.array(text).optional(),
+  relatedProjectIds: z.array(text).optional(),
+  repository: z.object({ worktrees: z.array(z.object({ projectId: text, role: z.enum(['main', 'linked']), path: text.optional(), branch: text.optional(), dirty: z.boolean().optional() })) }).optional(),
 })
 
 export const pushStatus = z.object({ available: z.boolean(), hasOrigin: z.boolean(), originRefsKnown: z.boolean(), unpushedCommits: z.number(), dirty: z.boolean() })

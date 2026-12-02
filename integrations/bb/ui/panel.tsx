@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { Markdown, UrlLink } from '@get-bb/plugin-sdk/app'
+import { experimental_FileLink as FileLink, Markdown, UrlLink } from '@get-bb/plugin-sdk/app'
 import {
-  AlertTriangle, BookOpen, Bot, Camera, ChevronRight, CircleDot, ExternalLink, FolderSearch, GitBranch, GitCommitHorizontal, GitPullRequest, KeyRound,
+  AlertTriangle, BookOpen, Bot, Camera, Code2, FileText, GitFork, Users, ChevronRight, CircleDot, ExternalLink, FolderSearch, GitBranch, GitCommitHorizontal, GitPullRequest, KeyRound,
   Loader2, Package, Play, PlugZap, RefreshCw, ScrollText, ShieldAlert, Square, Terminal, Trash2, Upload, Wrench, X,
 } from 'lucide-react'
 import type { z } from 'zod'
@@ -65,6 +65,30 @@ function AskAgent({ label, prompt }: { label: string; prompt: string }) {
   if (!ctl?.askAgent) return null
   return <button type="button" className="lr-button lr-button-ghost lr-button-icon" aria-label={label} title="Ask the agent" onClick={() => ctl.askAgent!(prompt)}><Bot {...small} /></button>
 }
+
+/** A project-relative path that opens in bb's file preview when the workspace is the project. */
+function ProjectFile({ path, children, className = 'lr-mono' }: { path: string; children?: ReactNode; className?: string }) {
+  const ctl = usePanel()
+  if (!ctl?.linkFiles) return <span className={className} title={path}>{children ?? path}</span>
+  return <FileLink className={`${className} lr-file-link`} title={path} target={{ kind: 'workspace', environmentId: ctl.environmentId, path }}>{children ?? path}</FileLink>
+}
+
+/** Load once when mounted, again when `key` changes. */
+function useRead<T extends z.ZodType>(request: PanelRead | undefined, schema: T, key = '') {
+  const ctl = usePanel()
+  const [state, setState] = useState<{ value?: z.infer<T>; error?: string }>({})
+  const read = ctl?.read
+  const requestKey = request ? JSON.stringify(request) : ''
+  useEffect(() => {
+    if (!read || !requestKey) return
+    let live = true
+    read(JSON.parse(requestKey) as PanelRead, schema).then(value => { if (live) setState({ value }) }, error => { if (live) setState({ error: error instanceof Error ? error.message : 'Could not load.' }) })
+    return () => { live = false }
+  }, [read, requestKey, schema, key])
+  return state
+}
+
+const formatNumber = (value: number) => value.toLocaleString()
 
 /** Read from Local Repos the first time a disclosure opens. */
 function Disclosure<T extends z.ZodType>({ summary, request, schema, children }: { summary: ReactNode; request: PanelRead; schema: T; children: (value: z.infer<T>, reload: () => void) => ReactNode }) {
@@ -137,6 +161,22 @@ function PreviewImage({ project }: { project: ProjectView }) {
   return src ? <img className="lr-preview" src={src} alt={`Preview of ${project.name}`} /> : null
 }
 
+function PreviewCapture({ hasPreview }: { hasPreview: boolean }) {
+  const ctl = usePanel()
+  const [source, setSource] = useState<'auto' | 'local' | 'website'>('auto')
+  if (!ctl) return null
+  return (
+    <span className="lr-split">
+      <Action icon={<Camera {...small} />} onClick={() => ctl.run({ type: 'preview', source }, 'Capturing preview')}>{hasPreview ? 'Refresh preview' : 'Capture preview'}</Action>
+      <select className="lr-select" aria-label="Preview source" value={source} disabled={!!ctl.activity} onChange={event => setSource(event.target.value as typeof source)}>
+        <option value="auto">Automatic</option>
+        <option value="local">Local project</option>
+        <option value="website">Project URL</option>
+      </select>
+    </span>
+  )
+}
+
 function ProjectHeader({ project, onOpen }: { project: ProjectView; onOpen?: (id: string) => void }) {
   const ctl = usePanel()
   const match = project.match === 'main-checkout' ? 'Main checkout of this worktree' : project.match === 'inside' ? `Inside ${project.relativePath}` : project.relativePath
@@ -153,11 +193,16 @@ function ProjectHeader({ project, onOpen }: { project: ProjectView; onOpen?: (id
           {(project.match !== 'exact' || project.relativePath !== project.name) && <span className="lr-mono" title={project.relativePath}>{match}</span>}
           {project.worktreeRole && <Badge tone="info">{project.worktreeRole === 'main' ? 'Main worktree' : 'Linked worktree'}</Badge>}
           {project.packageManager && <span>{project.packageManager}</span>}
+          {project.license && <span>{project.license}</span>}
+          {project.author && <span>by {project.author}</span>}
+          {project.homepage && /^https?:\/\//.test(project.homepage) && <UrlLink href={project.homepage}>Homepage</UrlLink>}
+          {!!project.relatedCount && <span>{project.relatedCount} related {project.relatedCount === 1 ? 'package' : 'packages'}</span>}
         </div>
+        {!!project.aiInstructionFiles?.length && <div className="lr-tags" aria-label="AI instruction files"><Bot size={14} className="lr-icon" aria-hidden />{project.aiInstructionFiles.map(file => <ProjectFile key={file} path={file} className="lr-tag lr-mono" />)}</div>}
         {!!project.stack.length && <div className="lr-tags" aria-label="Stack">{project.stack.map(item => <span key={item} className="lr-tag">{item}</span>)}</div>}
         <div className="lr-actions">
           {onOpen && <button type="button" className="lr-button lr-button-outline" onClick={() => onOpen(project.id)}><ExternalLink {...small} />Open in Local Repos</button>}
-          {ctl?.can('capture_preview') && <Action icon={<Camera {...small} />} onClick={() => ctl.run({ type: 'preview', source: 'auto' }, 'Capturing preview')}>{project.preview ? 'Refresh preview' : 'Capture preview'}</Action>}
+          {ctl?.can('capture_preview') && <PreviewCapture hasPreview={!!project.preview} />}
         </div>
       </div>
     </header>
@@ -278,12 +323,98 @@ function GitSection({ project }: { project: ProjectView }) {
           ))}
         </ul>
       )}
+      {ctl?.can('get_git_history') && <ActivityChart />}
+      {ctl?.can('get_git_history') && <Disclosure summary="All commits" request={{ type: 'history', section: 'commits' }} schema={s.commitHistory}>
+        {first => <CommitPages first={first} />}
+      </Disclosure>}
+      {ctl?.can('get_git_history') && <Disclosure summary="Contributors" request={{ type: 'history', section: 'authors' }} schema={s.authorHistory}>
+        {authors => authors.rows.items.length
+          ? <><ul className="lr-list">{authors.rows.items.map(author => <li key={author.email} className="lr-row"><Users {...iconProps} /><span className="lr-row-main"><span className="lr-row-title">{author.name}</span><span className="lr-row-detail">{author.email}</span></span></li>)}</ul>{more(authors.rows.total, authors.rows.items.length)}</>
+          : <p className="lr-muted">No contributors found.</p>}
+      </Disclosure>}
       {ctl?.can('get_git_history') && <Disclosure summary="Branches" request={{ type: 'history', section: 'branches' }} schema={s.branchHistory}>
         {history => history.rows.items.length
           ? <ul className="lr-list">{history.rows.items.map(branch => <li key={branch.ref} className="lr-row"><span className="lr-row-main"><span className="lr-row-title lr-mono">{branch.name}</span></span>{branch.remote && <span className="lr-row-aside">remote</span>}</li>)}</ul>
           : <p className="lr-muted">No branches.</p>}
       </Disclosure>}
     </Section>
+  )
+}
+
+const ACTIVITY_WEEKS = 12
+
+/** Commits per day for the last twelve weeks, newest week on the right. */
+function ActivityChart() {
+  const ctl = usePanel()
+  const [days, setDays] = useState<Map<string, number>>()
+  const read = ctl?.read
+  useEffect(() => {
+    if (!read) return
+    let live = true
+    void (async () => {
+      const counts = new Map<string, number>()
+      let cursor: string | undefined
+      // The helper pages active days 25 at a time over the last year.
+      for (let page = 0; page < 15; page++) {
+        const result = await read({ type: 'history', section: 'activity', ...(cursor ? { cursor } : {}) }, s.activityHistory).catch(() => undefined)
+        if (!result) break
+        for (const row of result.rows.items) counts.set(row.date, row.count)
+        if (!result.rows.nextCursor) break
+        cursor = result.rows.nextCursor
+      }
+      if (live) setDays(counts)
+    })()
+    return () => { live = false }
+  }, [read])
+  if (!days) return null
+  const today = new Date()
+  const end = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate()))
+  const start = new Date(end)
+  // Start on a Sunday so each column is one calendar week.
+  start.setUTCDate(start.getUTCDate() - (ACTIVITY_WEEKS - 1) * 7 - end.getUTCDay())
+  const cells: { date: string; count: number }[] = []
+  for (const day = new Date(start); day <= end; day.setUTCDate(day.getUTCDate() + 1)) {
+    const date = day.toISOString().slice(0, 10)
+    cells.push({ date, count: days.get(date) ?? 0 })
+  }
+  const total = cells.reduce((sum, cell) => sum + cell.count, 0)
+  const max = Math.max(1, ...cells.map(cell => cell.count))
+  return (
+    <figure className="lr-activity-chart" aria-label={`${total} commits in the last ${ACTIVITY_WEEKS} weeks`}>
+      <div className="lr-heatmap" role="img" aria-label={`Commit activity: ${total} commits in the last ${ACTIVITY_WEEKS} weeks`}>
+        {cells.map(cell => <i key={cell.date} title={`${cell.date}: ${cell.count} commit${cell.count === 1 ? '' : 's'}`} data-level={cell.count === 0 ? 0 : Math.min(4, Math.ceil((cell.count / max) * 4))} />)}
+      </div>
+      <figcaption className="lr-row-detail">{total} commit{total === 1 ? '' : 's'} in the last {ACTIVITY_WEEKS} weeks</figcaption>
+    </figure>
+  )
+}
+
+function CommitPages({ first }: { first: z.infer<typeof s.commitHistory> }) {
+  const ctl = usePanel()
+  const [pages, setPages] = useState([first])
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState<string>()
+  const last = pages[pages.length - 1]!
+  const commits = pages.flatMap(page => page.rows.items)
+  if (!first.available) return <p className="lr-muted">Git history is not available.</p>
+  return (
+    <>
+      <ul className="lr-list">{commits.map(commit => (
+        <li key={commit.hash} className="lr-row">
+          <span className="lr-row-main"><span className="lr-row-title" title={commit.message}>{commit.message.split('\n')[0]}</span><span className="lr-row-detail">{commit.author} · {relativeTime(commit.committedAt)}</span></span>
+          <span className="lr-row-aside lr-mono">{commit.hash.slice(0, 7)}</span>
+        </li>))}</ul>
+      {error && <p className="lr-error" role="alert">{error}</p>}
+      <div className="lr-actions">
+        {last.rows.nextCursor && ctl && <button type="button" className="lr-button lr-button-ghost" disabled={loading} onClick={() => {
+          setLoading(true); setError(undefined)
+          ctl.read({ type: 'history', section: 'commits', cursor: last.rows.nextCursor! }, s.commitHistory)
+            .then(page => setPages(current => [...current, page]), reason => setError(reason instanceof Error ? reason.message : 'Could not load more.'))
+            .finally(() => setLoading(false))
+        }}>{loading ? 'Loading…' : 'Load more'}</button>}
+        <span className="lr-muted">{commits.length} of {last.rows.total}{first.shallow ? ' · shallow clone' : ''}</span>
+      </div>
+    </>
   )
 }
 
@@ -456,6 +587,89 @@ function ScriptsSection({ project }: { project: ProjectView }) {
   )
 }
 
+function CodeSection() {
+  const ctl = usePanel()
+  const { value: metrics } = useRead(ctl?.can('get_code_metrics') ? { type: 'code-metrics' } : undefined, s.codeMetrics)
+  if (!metrics?.available || !metrics.totalFiles) return null
+  const top = metrics.languages.slice(0, 6)
+  const rest = metrics.languages.slice(6).reduce((sum, language) => sum + language.lines, 0)
+  const shares = [...top.map(language => ({ name: language.name, lines: language.lines, files: language.files })), ...(rest ? [{ name: 'Other', lines: rest, files: 0 }] : [])]
+  const median = metrics.fileStatistics?.median
+  return (
+    <Section title="Code" icon={<Code2 {...iconProps} />} count={metrics.partial ? 'partial' : undefined}>
+      <div className="lr-stats">
+        <div className="lr-stat"><span className="lr-stat-label">Lines</span><span className="lr-stat-value">{formatNumber(metrics.totalLines)}</span></div>
+        <div className="lr-stat"><span className="lr-stat-label">Files</span><span className="lr-stat-value">{formatNumber(metrics.totalFiles)}</span></div>
+        {median !== null && median !== undefined && <div className="lr-stat"><span className="lr-stat-label">Median file</span><span className="lr-stat-value">{formatNumber(Math.round(median))} lines</span></div>}
+      </div>
+      <ul className="lr-list lr-bordered lr-languages" aria-label="Languages">
+        {shares.map(language => {
+          const percent = metrics.totalLines ? (language.lines / metrics.totalLines) * 100 : 0
+          return (
+            <li key={language.name} className="lr-row">
+              <span className="lr-row-main">
+                <span className="lr-row-title">{language.name}</span>
+                <span className="lr-bar" aria-hidden><i style={{ width: `${Math.max(1, percent)}%` }} /></span>
+              </span>
+              <span className="lr-row-aside">{percent < 1 ? '<1' : Math.round(percent)}% · {formatNumber(language.lines)}</span>
+            </li>
+          )
+        })}
+      </ul>
+      {!!metrics.largestFiles.length && <details className="lr-details">
+        <summary><ChevronRight size={14} className="lr-chevron" aria-hidden />Largest files</summary>
+        <div className="lr-details-body"><ul className="lr-list">{metrics.largestFiles.map(file => <li key={file.path} className="lr-row"><span className="lr-row-main"><ProjectFile path={file.path} className="lr-row-title lr-mono" /><span className="lr-row-detail">{file.language}</span></span><span className="lr-row-aside">{formatNumber(file.lines)} lines</span></li>)}</ul></div>
+      </details>}
+      {!!metrics.warnings.length && <p className="lr-muted lr-pad">{metrics.warnings[0]}</p>}
+    </Section>
+  )
+}
+
+function DocumentRow({ file }: { file: z.infer<typeof s.documents>['files'][number] }) {
+  const ctl = usePanel()
+  if (!file.available) return <li className="lr-row"><FileText {...iconProps} /><span className="lr-row-main"><span className="lr-row-title lr-mono">{file.path}</span><span className="lr-row-detail">{file.unavailable}</span></span></li>
+  if (ctl?.linkFiles || !ctl?.can('read_document')) return <li className="lr-row"><FileText {...iconProps} /><span className="lr-row-main"><ProjectFile path={file.path} className="lr-row-title lr-mono" /></span></li>
+  return (
+    <li className="lr-row-group">
+      <Disclosure summary={<span className="lr-mono">{file.path}</span>} request={{ type: 'document', path: file.path }} schema={s.documentChunk}>
+        {chunk => <><div className="lr-markdown"><Markdown content={chunk.text} /></div>{chunk.truncated && <div className="lr-more">Continued in Local Repos</div>}</>}
+      </Disclosure>
+    </li>
+  )
+}
+
+function DocsSection() {
+  const ctl = usePanel()
+  const { value } = useRead(ctl?.can('list_documents') ? { type: 'documents' } : undefined, s.documents)
+  if (!value?.files.length) return null
+  return (
+    <Section title="Documentation" icon={<FileText {...iconProps} />} count={String(value.files.length)}>
+      <ul className="lr-list">{value.files.map(file => <DocumentRow key={file.path} file={file} />)}</ul>
+    </Section>
+  )
+}
+
+function WorktreesSection({ project }: { project: ProjectView }) {
+  const worktrees = project.worktrees
+  if (!worktrees?.length) return null
+  return (
+    <Section title="Worktrees" icon={<GitFork {...iconProps} />} count={String(worktrees.length)}>
+      <ul className="lr-list">{worktrees.map(tree => (
+        <li key={tree.projectId} className="lr-row">
+          <span className="lr-row-main">
+            <span className="lr-row-title lr-mono">{tree.branch ?? 'Detached HEAD'}</span>
+            {tree.path && <span className="lr-row-detail lr-mono">{tree.path}</span>}
+          </span>
+          <span className="lr-row-aside">
+            {tree.projectId === project.id && <Badge tone="info">This project</Badge>}
+            <Badge tone="neutral">{tree.role}</Badge>
+            {tree.dirty !== undefined && <Badge tone={tree.dirty ? 'warning' : 'good'}>{tree.dirty ? 'Changes' : 'Clean'}</Badge>}
+          </span>
+        </li>))}</ul>
+    </Section>
+  )
+}
+
 function ReferenceSection() {
   const ctl = usePanel()
   if (!ctl) return null
@@ -498,6 +712,9 @@ export function Panel({ workspace, result, loading, refreshing, error, onRefresh
             <HealthSection project={project} />
             <MaintenanceSection />
             <ScriptsSection project={project} />
+            <CodeSection />
+            <DocsSection />
+            <WorktreesSection project={project} />
             <ReferenceSection />
           </>
         ) : <StateNotice workspace={workspace === 'ready' ? undefined : workspace} result={result} />}

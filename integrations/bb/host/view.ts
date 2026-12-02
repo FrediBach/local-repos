@@ -194,6 +194,12 @@ export async function projectView(helperUrl: string, credentialFile: string, dir
       ...(detail.gitContext ? { worktreeRole: detail.gitContext.role } : {}),
       ...(detail.version ? { version: detail.version } : {}),
       ...(detail.origin ? { origin: detail.origin } : {}),
+      ...(detail.author ? { author: detail.author } : {}),
+      ...(detail.license ? { license: detail.license } : {}),
+      ...(detail.homepage ? { homepage: detail.homepage } : {}),
+      ...(detail.aiInstructionFiles?.length ? { aiInstructionFiles: detail.aiInstructionFiles.slice(0, 20) } : {}),
+      ...(detail.relatedProjectIds?.length ? { relatedCount: detail.relatedProjectIds.length } : {}),
+      ...(detail.repository && detail.repository.worktrees.length > 1 ? { worktrees: detail.repository.worktrees.slice(0, 50).map(tree => ({ projectId: tree.projectId, role: tree.role, ...(tree.branch ? { branch: tree.branch } : {}), ...(tree.dirty !== undefined ? { dirty: tree.dirty } : {}), ...(tree.path ? { path: tree.path } : {}) })) } : {}),
       scannedAt: detail.scannedAt,
       ...(git || detail.git ? {
         git: {

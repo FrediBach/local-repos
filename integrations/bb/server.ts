@@ -49,13 +49,16 @@ export function actionCall(projectId: string, action: PanelAction): [Tool, Recor
 }
 
 export function readCall(projectId: string, read: PanelRead): [Tool, Record<string, unknown>] {
-  const cursor = read.cursor ? { cursor: read.cursor } : {}
+  const cursor = 'cursor' in read && read.cursor ? { cursor: read.cursor } : {}
   switch (read.type) {
     case 'report': return ['get_report', read.kind === 'storage' ? { projectId, kind: 'storage' } : { projectId, kind: read.kind, limit: 25, ...cursor }]
     case 'dependencies': return ['list_dependencies', { projectId, limit: 100, ...cursor }]
     case 'readme': return ['read_readme', { projectId, ...cursor }]
     case 'history': return ['get_git_history', { projectId, section: read.section, ...cursor }]
     case 'dev-logs': return ['read_dev_logs', { projectId, ...cursor }]
+    case 'code-metrics': return ['get_code_metrics', { projectId }]
+    case 'documents': return ['list_documents', { projectId }]
+    case 'document': return ['read_document', { projectId, path: read.path, ...cursor }]
   }
 }
 

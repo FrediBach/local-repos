@@ -166,3 +166,23 @@
 .lr-plan .lr-actions { margin-top: 10px; }
 .lr-row-aside .lr-button-icon { width: 28px; min-height: 28px; }
 @media (prefers-reduced-motion: reduce) { .lr-chevron { transition: none; } }
+
+/* Files, preview source, code metrics and activity */
+.lr-file-link { color: inherit; text-decoration: underline; text-decoration-color: var(--lr-border); text-underline-offset: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lr-file-link:hover { color: var(--lr-accent); text-decoration-color: currentColor; }
+.lr-tags > .lr-icon { align-self: center; }
+.lr-split { display: inline-flex; align-items: stretch; }
+.lr-split > .lr-button { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.lr-select { font: inherit; font-size: 0.8125rem; color: var(--lr-foreground); background: var(--lr-surface); border: 1px solid var(--lr-control-border); border-left: 0; border-radius: 0 5px 5px 0; padding: 0 8px; min-height: 32px; cursor: pointer; }
+.lr-select:disabled { opacity: .55; cursor: default; }
+.lr-pad { padding: 0 15px 10px; }
+.lr-languages .lr-row-main { gap: 4px; }
+.lr-bar { display: block; height: 4px; border-radius: 2px; background: var(--lr-surface-muted); overflow: hidden; }
+.lr-bar > i { display: block; height: 100%; background: var(--lr-accent); border-radius: 2px; }
+.lr-activity-chart { margin: 0; padding: 10px 15px; border-top: 1px solid var(--lr-border); display: flex; flex-direction: column; gap: 6px; }
+.lr-heatmap { display: grid; grid-template-rows: repeat(7, 9px); grid-auto-flow: column; grid-auto-columns: 9px; gap: 3px; }
+.lr-heatmap > i { border-radius: 2px; background: var(--lr-surface-muted); }
+.lr-heatmap > i[data-level="1"] { background: color-mix(in srgb, var(--lr-accent) 30%, var(--lr-surface-muted)); }
+.lr-heatmap > i[data-level="2"] { background: color-mix(in srgb, var(--lr-accent) 55%, var(--lr-surface-muted)); }
+.lr-heatmap > i[data-level="3"] { background: color-mix(in srgb, var(--lr-accent) 78%, var(--lr-surface-muted)); }
+.lr-heatmap > i[data-level="4"] { background: var(--lr-accent); }

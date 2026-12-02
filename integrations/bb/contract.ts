@@ -65,6 +65,13 @@ export const projectView = z.object({
   worktreeRole: z.enum(['main', 'linked']).optional(),
   version: text.optional(),
   origin: text.optional(),
+  author: text.optional(),
+  license: text.optional(),
+  homepage: text.optional(),
+  aiInstructionFiles: z.array(text).max(20).optional(),
+  /** Other projects in the same package workspace or visual group. */
+  relatedCount: z.number().int().nonnegative().optional(),
+  worktrees: z.array(z.object({ projectId: text, role: z.enum(['main', 'linked']), branch: text.optional(), dirty: z.boolean().optional(), path: text.optional() })).max(50).optional(),
   scannedAt: text,
   git: z.object({
     branch: text.optional(),
@@ -109,6 +116,7 @@ const connectionOptions = {
 /** Local Repos MCP tools the panel may call. The host worker refuses anything else. */
 export const allowedTools = [
   'get_project', 'get_report', 'list_dependencies', 'read_readme', 'get_git_history', 'get_dev_status', 'read_dev_logs', 'get_remote_activity',
+  'get_code_metrics', 'list_documents', 'read_document',
   'run_check', 'check_remote_activity', 'capture_preview', 'start_dev_server', 'stop_dev_server',
   'get_operation', 'get_operation_result', 'cancel_operation',
   'prepare_package_update', 'prepare_vulnerability_fix', 'prepare_dependency_cleanup',
@@ -146,7 +154,10 @@ export const panelRead = z.discriminatedUnion('type', [
   z.object({ type: z.literal('report'), kind: reportKind, cursor: z.string().max(4096).optional() }).strict(),
   z.object({ type: z.literal('dependencies'), cursor: z.string().max(4096).optional() }).strict(),
   z.object({ type: z.literal('readme'), cursor: z.string().max(4096).optional() }).strict(),
-  z.object({ type: z.literal('history'), section: z.enum(['commits', 'branches']), cursor: z.string().max(4096).optional() }).strict(),
+  z.object({ type: z.literal('history'), section: z.enum(['commits', 'branches', 'authors', 'activity']), cursor: z.string().max(4096).optional() }).strict(),
+  z.object({ type: z.literal('code-metrics') }).strict(),
+  z.object({ type: z.literal('documents') }).strict(),
+  z.object({ type: z.literal('document'), path: z.string().min(1).max(1024), cursor: z.string().max(4096).optional() }).strict(),
   z.object({ type: z.literal('dev-logs'), cursor: z.string().max(4096).optional() }).strict(),
 ])
 export type PanelRead = z.infer<typeof panelRead>

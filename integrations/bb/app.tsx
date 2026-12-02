@@ -76,6 +76,8 @@ export function LocalReposTab({ environment, threadId }: ExperimentalThreadTabPr
   const controller = usePanelController({
     environmentId,
     projectId: project?.id ?? '',
+    // Project-relative paths match the workspace when it is the project or a worktree of it.
+    linkFiles: project?.match === 'exact' || project?.match === 'main-checkout',
     tools: helper?.tools ?? [],
     supportedChecks: helper?.supportedChecks ?? [],
     onFinished: useCallback(() => { void refetch() }, [refetch]),

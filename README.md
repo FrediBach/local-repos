@@ -648,6 +648,11 @@ working directory and the client-file environment variable set.
 Begin with `local_repos_list_roots`, then `local_repos_scan_root` using a returned
 root ID and a unique `requestId`. Poll `local_repos_get_operation`, retrieve its
 result, and use `local_repos_list_projects` / `local_repos_get_project` for context.
+`local_repos_get_code_metrics` reads cached line counts per language and the
+largest files. `local_repos_list_documents` lists the cached Markdown files from
+`doc`, `docs`, and `documentation`. With `discloseContent`,
+`local_repos_read_document` reads one of them in chunks. None of these touch
+the filesystem.
 `local_repos_get_remote_activity` reads cached public issue and pull request
 counts, and `local_repos_check_remote_activity` (grants `analysis` and
 `network`) refreshes them from GitHub.com or GitLab.com.

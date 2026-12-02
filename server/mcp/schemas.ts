@@ -69,6 +69,17 @@ export const maintenanceResult = z.object({
   invalidatedReports: z.array(z.object({ projectId: id, kinds: z.array(reportKind) })),
   storage: storage.optional(), unknowns: z.array(text), followUpAudit: z.literal('not-run'),
 })
+const fileStatistics = z.object({ average: z.number().nullable(), min: z.number().nullable(), max: z.number().nullable(), median: z.number().nullable() })
+/** Cached nonblank line counts from the last metadata scan. */
+export const codeMetrics = z.object({
+  available: z.boolean(), scannedAt: text.optional(), totalLines: z.number(), totalFiles: z.number(), partial: z.boolean(), warnings: z.array(text).max(20),
+  fileStatistics: fileStatistics.optional(),
+  languages: z.array(z.object({ name: text, lines: z.number(), files: z.number(), fileStatistics: fileStatistics.optional() })).max(50),
+  largestFiles: z.array(z.object({ path: text, language: text, lines: z.number() })).max(10),
+})
+/** Markdown files cached from the project's doc, docs and documentation folders. */
+export const documents = z.object({ files: z.array(z.object({ path: text, available: z.boolean(), bytes: z.number().optional(), unavailable: text.optional() })).max(200), warnings: z.array(text).max(20) })
+export const documentChunk = z.object({ path: text, text, contentRevision: text, nextCursor: z.string().nullable(), truncated: z.boolean() })
 /** Cached public issue and pull/merge request counts for a project origin. */
 export const remoteActivity = z.object({
   available: z.boolean(), repository: text.optional(), scannedAt: text.optional(),

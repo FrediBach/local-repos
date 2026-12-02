@@ -1,6 +1,6 @@
 # bb plugin plan
 
-Status: phases 0–3 implemented on 2026-12-02. Phase 3 adds actions,
+Status: phases 0–3 implemented on 2026-12-02. Phase 3 adds actions, code metrics, documentation, worktrees, Git history,
 `check_remote_activity`, and access levels in setup. Phases 0–2: `resolve_path`, `/?project=<id>` links,
 and the read-only tab with detection, the connection check, worktree fallback, and
 Local Repos styling. They are not yet verified in a running bb. Actions (phase 3)

@@ -12,6 +12,9 @@ export interface Notice { tone: 'good' | 'danger' | 'neutral'; text: string }
 export interface PanelController {
   /** Whether this bb client may call the tool (registration reflects every Local Repos grant). */
   can(tool: string): boolean
+  /** The bb environment; project-relative paths open in bb only when `linkFiles` is true. */
+  environmentId: string
+  linkFiles: boolean
   /** Checks this client may run, from Local Repos server info. */
   supportedChecks: readonly string[]
   /** One Local Repos operation runs at a time per client. */
@@ -53,9 +56,10 @@ function summarize(label: string, response: z.infer<typeof operationResponse>): 
 }
 
 /** Drive Local Repos operations for one project in one bb environment. */
-export function usePanelController({ environmentId, projectId, tools, supportedChecks, onFinished, runScript, askAgent }: {
+export function usePanelController({ environmentId, projectId, linkFiles = false, tools, supportedChecks, onFinished, runScript, askAgent }: {
   environmentId: string
   projectId: string
+  linkFiles?: boolean
   tools: readonly string[]
   supportedChecks: readonly string[]
   onFinished: () => void
@@ -140,9 +144,11 @@ export function usePanelController({ environmentId, projectId, tools, supportedC
 
   return useMemo(() => ({
     can: (tool: string) => tools.includes(tool),
+    environmentId,
+    linkFiles,
     supportedChecks,
     activity, notice, plan, run, cancel, read, loadPreview, runScript, askAgent,
     dismiss: () => setNotice(undefined),
     discardPlan: () => setPlan(undefined),
-  }), [tools, supportedChecks, activity, notice, plan, run, cancel, read, loadPreview, runScript, askAgent])
+  }), [tools, environmentId, linkFiles, supportedChecks, activity, notice, plan, run, cancel, read, loadPreview, runScript, askAgent])
 }
