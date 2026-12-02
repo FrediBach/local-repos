@@ -44,6 +44,10 @@
   -webkit-font-smoothing: antialiased;
 }
 .lr-root *, .lr-root *::before, .lr-root *::after { box-sizing: inherit; }
+/* Cards clip their corners with overflow: hidden, which would otherwise let flexbox shrink them below their content. */
+.lr-root > * { flex-shrink: 0; }
+/* bb gives flush tabs a fixed height: the tab scrolls itself instead of squeezing the cards. */
+.lr-root.lr-scroll { height: 100%; overflow-y: auto; overscroll-behavior: contain; }
 .lr-root :focus-visible { outline: 2px solid var(--lr-focus); outline-offset: 2px; border-radius: 3px; }
 .lr-root a { color: inherit; }
 

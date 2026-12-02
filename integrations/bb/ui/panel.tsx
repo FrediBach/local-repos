@@ -86,7 +86,7 @@ function ProjectHeader({ project, onOpen }: { project: ProjectView; onOpen?: (id
       </div>
       {project.description && <p className="lr-description">{project.description}</p>}
       <div className="lr-meta">
-        <span className="lr-mono" title={project.relativePath}>{match}</span>
+        {(project.match !== 'exact' || project.relativePath !== project.name) && <span className="lr-mono" title={project.relativePath}>{match}</span>}
         {project.worktreeRole && <Badge tone="info">{project.worktreeRole === 'main' ? 'Main worktree' : 'Linked worktree'}</Badge>}
         {project.packageManager && <span>{project.packageManager}</span>}
       </div>

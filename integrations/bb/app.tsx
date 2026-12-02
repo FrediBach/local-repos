@@ -15,11 +15,11 @@ import './app.css'
 const REFRESH_MS = 20_000
 
 /** Scope the Local Repos look to plugin UI and follow bb's light/dark mode. */
-export function LocalReposRoot({ children, label }: { children: ReactNode; label: string }) {
+export function LocalReposRoot({ children, label, scroll = false }: { children: ReactNode; label: string; scroll?: boolean }) {
   const { values } = useSettings()
   const { mode } = experimental_useCodeTheme()
   const palette = values?.appearance === 'bb' ? 'bb' : 'local-repos'
-  return <div className="lr-root" data-lr-palette={palette} data-lr-mode={mode} aria-label={label}>{children}</div>
+  return <div className={scroll ? 'lr-root lr-scroll' : 'lr-root'} data-lr-palette={palette} data-lr-mode={mode} aria-label={label}>{children}</div>
 }
 
 /** Refetch while the tab is visible, and right after the window regains focus. */
@@ -40,7 +40,7 @@ export function LocalReposTab({ environment }: ExperimentalThreadTabProps) {
   useLiveRefresh(query.refetch, !!environment)
   const uiUrl = query.data?.uiUrl
   return (
-    <LocalReposRoot label="Local Repos">
+    <LocalReposRoot label="Local Repos" scroll>
       <Panel
         workspace={environment ? query.data?.workspace : 'no-workspace'}
         result={query.data?.result}
