@@ -454,7 +454,13 @@ and terminal controls are removed on output, with best-effort secret protection.
 
 The read catalog includes server/root/project metadata, dependency/script pages,
 README chunks, report summaries/rows, actionable findings, Git history/day/push
-reads, and operation polling/cancellation. Resources expose matching metadata,
+reads, and operation polling/cancellation. `resolve_path` (grant `read`) maps a
+caller-supplied absolute path to the deepest observed project whose canonical
+directory contains it, so external tools can match their own checkouts without
+`disclosePaths`. It canonicalizes the path, requires containment in a granted
+root, and reports `not-scanned` or `not-found` for that root. Missing and
+unauthorized paths both return `PATH_OUTSIDE_ROOTS`, so the tool does not
+reveal whether a path exists. It never scans. Resources expose matching metadata,
 reports, READMEs, previews, and authorized operation status. Optional `run_check`
 and `capture_preview` tools use the shared runtime. There are also status/log reads and generation-safe dev start/stop tools. Desktop-launch
 and script-launch MCP tools remain unavailable. Dependency maintenance requires

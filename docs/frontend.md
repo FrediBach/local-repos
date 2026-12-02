@@ -398,6 +398,17 @@ loses scan eligibility. Diagnostic rows contain bounded text and descriptions
 render safe Markdown without raw HTML. Report content stays in the workspace
 cache; there is no additional settings or database schema migration.
 
+## Project links
+
+[`use-project-deep-link.ts`](../src/hooks/use-project-deep-link.ts) reads one
+`/?project=<id>` query parameter at startup. External tools such as the
+[bb plugin plan](plan/bb-plugin.md) use it. Only 20-character helper IDs are
+accepted. After the cached workspace has loaded, the hook opens that project's
+detail dialog in a helper workspace and removes the parameter with
+`history.replaceState`. Unknown IDs, invalid values, and browser-directory
+workspaces show a notice instead. The link stays a query on `/`, so PWA
+navigation fallback and hosted routing are unchanged.
+
 ## Persistence and identity
 
 | Storage | Contents | Identity |

@@ -13,6 +13,7 @@ import { WorkspaceSidebar } from '@/components/workspace-sidebar'
 import { WorkspaceToolbar } from '@/components/workspace-toolbar'
 import { ProjectSearchToolbar } from '@/components/project-search-toolbar'
 import { ProjectDetailDialog } from '@/components/project-detail-dialog'
+import { useProjectDeepLink } from '@/hooks/use-project-deep-link'
 import type { ProjectTab } from '@/components/project-tabs'
 import { demoRepositories } from '@/lib/demo'
 import { projectActionLabel, projectRepository } from '@/lib/project-worktrees'
@@ -239,6 +240,7 @@ function WorkspaceApp() {
     selectedSnapshot.current = project
     setSelectedId(project.id); setDetailTab(tab); setLogs(undefined)
   }
+  useProjectDeepLink({ ready: cacheReady && workspaceStatus === 'ready', workspace, projects, open: openProject, notify: text => setNotice({ text }) })
   function navigateWorktree(project: RepoProject) {
     const current = projects.find(candidate => candidate.id === project.id)
     if (!current || current.gitContext?.state !== 'verified' || selected?.gitContext?.state !== 'verified' || current.gitContext.repositoryId !== selected.gitContext.repositoryId) return

@@ -1,0 +1,99 @@
+import { useEffect, type ReactNode } from 'react'
+import {
+  definePluginApp,
+  experimental_useCodeTheme,
+  experimental_useRpcQuery,
+  useBbNavigate,
+  useSettings,
+  type ExperimentalThreadTabProps,
+} from '@get-bb/plugin-sdk/app'
+import { rpcContract } from './contract.js'
+import { Panel, StateNotice } from './ui/panel.js'
+import './ui/tokens.css'
+import './app.css'
+
+const REFRESH_MS = 20_000
+
+/** Scope the Local Repos look to plugin UI and follow bb's light/dark mode. */
+export function LocalReposRoot({ children, label }: { children: ReactNode; label: string }) {
+  const { values } = useSettings()
+  const { mode } = experimental_useCodeTheme()
+  const palette = values?.appearance === 'bb' ? 'bb' : 'local-repos'
+  return <div className="lr-root" data-lr-palette={palette} data-lr-mode={mode} aria-label={label}>{children}</div>
+}
+
+/** Refetch while the tab is visible, and right after the window regains focus. */
+function useLiveRefresh(refetch: () => Promise<void>, enabled: boolean) {
+  useEffect(() => {
+    if (!enabled) return
+    const tick = () => { if (document.visibilityState === 'visible') void refetch() }
+    const timer = window.setInterval(tick, REFRESH_MS)
+    window.addEventListener('focus', tick)
+    return () => { window.clearInterval(timer); window.removeEventListener('focus', tick) }
+  }, [refetch, enabled])
+}
+
+export function LocalReposTab({ environment }: ExperimentalThreadTabProps) {
+  const environmentId = environment?.id ?? ''
+  const query = experimental_useRpcQuery({ contract: rpcContract, method: 'projectView', input: { environmentId }, enabled: !!environment })
+  const navigate = useBbNavigate()
+  useLiveRefresh(query.refetch, !!environment)
+  const uiUrl = query.data?.uiUrl
+  return (
+    <LocalReposRoot label="Local Repos">
+      <Panel
+        workspace={environment ? query.data?.workspace : 'no-workspace'}
+        result={query.data?.result}
+        loading={query.isLoading}
+        refreshing={query.isFetching}
+        error={query.error?.message}
+        onRefresh={() => void query.refetch()}
+        onOpenInLocalRepos={uiUrl ? id => { navigate.openUrl(`${new URL(uiUrl).origin}/?project=${id}`) } : undefined}
+      />
+    </LocalReposRoot>
+  )
+}
+
+/** Hidden unless a helper answers on the thread's machine (or "Always show the tab" is on). */
+export function useLocalReposTabVisible({ environment }: ExperimentalThreadTabProps): boolean {
+  const query = experimental_useRpcQuery({ contract: rpcContract, method: 'detect', input: { environmentId: environment?.id ?? '' }, enabled: !!environment })
+  return !!environment && !!query.data?.visible
+}
+
+export function ConnectionCheck() {
+  const query = experimental_useRpcQuery({ contract: rpcContract, method: 'connectionCheck', input: null })
+  return (
+    <LocalReposRoot label="Local Repos connection check">
+      {query.isLoading && <p role="status">Checking each machine…</p>}
+      {query.error && <p role="alert">{query.error.message}</p>}
+      {query.data?.hosts.map(host => (
+        <section key={host.hostId} className="lr-card" aria-label={host.name}>
+          <h3 className="lr-section-title"><span>{host.name}</span><span className="lr-count">{!host.online ? 'Offline' : host.result?.state === 'ready' ? 'Connected' : 'Needs setup'}</span></h3>
+          {host.online && host.result?.state === 'ready' && host.result.helper
+            ? <div className="lr-card-body lr-meta"><span>Local Repos {host.result.helper.appVersion}</span><span>Grants: {host.result.helper.capabilities.join(', ')}</span>{!host.result.helper.resolvePath && <span>Update Local Repos to match folders inside projects.</span>}</div>
+            : host.online && <StateNotice result={host.result} />}
+        </section>
+      ))}
+      <button type="button" className="lr-button lr-button-outline" onClick={() => void query.refetch()} disabled={query.isFetching}>Check again</button>
+    </LocalReposRoot>
+  )
+}
+
+export default definePluginApp(app => {
+  app.slots.experimental_tab({
+    context: { kind: 'thread' },
+    availability: 'fixed',
+    id: 'local-repos',
+    title: 'Local Repos',
+    icon: 'local-repos/mark',
+    layout: 'flush',
+    component: LocalReposTab,
+    useVisible: useLocalReposTabVisible,
+  })
+  app.slots.settingsSection({
+    id: 'connection',
+    title: 'Connection check',
+    description: 'Whether each machine runs Local Repos with MCP access for bb.',
+    component: ConnectionCheck,
+  })
+})

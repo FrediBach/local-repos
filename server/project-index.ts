@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import path from 'node:path'
+import { realpath } from 'node:fs/promises'
 import type { HelperReportKind, RepoProject } from '../src/types'
 import { packageMatches } from '../src/lib/packages'
 import { discoverProjectScripts } from '../src/lib/project-scripts'
@@ -203,6 +204,26 @@ export class ProjectIndex {
     const entry = this.entry(principal, projectId), p = entry.project
     const visible = new Set(this.entries(principal).map(entry => entry.project.id))
     return clean({ ...this.summary(principal, entry), repository: this.repository(principal, entry), version: p.version, author: p.author, license: p.license, homepage: p.homepage, origin: !entry.gitDirectory || principal.roots.some(root => isWithin(root.directory, entry.gitDirectory!)) ? p.git?.origin : undefined, aiInstructionFiles: p.aiInstructionFiles ?? [], relatedProjectIds: this.application.registry.related(projectId).map(entry => entry.project.id).filter(id => visible.has(id)), capabilities: { analysis: principal.capabilities.includes('analysis'), development: principal.capabilities.includes('development'), mutation: principal.capabilities.includes('maintenance') && !!principal.maintenanceAutomation?.length, disabledReason: 'Checks require analysis and their network/project-execution capabilities. Development starts require development, network, and project-execution. Maintenance requires maintenance permission; applies additionally require local scoped automation grants.' }, resources: [`local-repos://v1/projects/${projectId}`, ...(principal.discloseContent ? [`local-repos://v1/projects/${projectId}/readme`] : []), ...s.reportKind.options.map(kind => `local-repos://v1/projects/${projectId}/reports/${kind}`), ...(p.preview && principal.discloseContent ? [`local-repos://v1/projects/${projectId}/preview`] : [])], ...(include.includes('dependencies') ? { dependencies: this.dependencies(principal, projectId, {}) } : {}), ...(include.includes('scripts') ? { scripts: this.scripts(principal, projectId, {}) } : {}), preview: p.preview ? { capturedAt: p.preview.capturedAt, source: p.preview.source, kind: p.preview.kind, url: p.preview.url } : undefined }, principal)
+  }
+  /** Resolve a caller-supplied path to the deepest observed project containing it, within the caller's roots. */
+  async resolvePath(principal: Principal, input: string): Promise<z.infer<typeof s.resolvedPath>> {
+    if (!path.isAbsolute(input)) throw new McpFailure('INVALID_ARGUMENT', 'Use an absolute path.')
+    // Missing and unauthorized paths share one error so the tool is not a filesystem existence oracle.
+    const outside = () => new McpFailure('PATH_OUTSIDE_ROOTS', 'This path is not inside a folder shared with this client.')
+    const canonical = await realpath(input).catch(() => { throw outside() })
+    const roots = principal.roots.filter(root => isWithin(root.directory, canonical)).sort((a, b) => b.directory.length - a.directory.length)
+    if (!roots.length) throw outside()
+    let best: { projectId: string; rootId: string; relativePath: string; directory: string } | undefined
+    for (const root of roots) {
+      for (const [projectId, member] of this.application.roots.get(root.id)?.members ?? []) {
+        if (!member.observed) continue
+        const { directory } = this.application.registry.lookup(projectId)
+        if (isWithin(directory, canonical) && (!best || directory.length > best.directory.length)) best = { projectId, rootId: root.id, relativePath: member.relativePath, directory }
+      }
+    }
+    if (best) return { status: 'matched', projectId: best.projectId, rootId: best.rootId, relativePath: best.relativePath, exact: best.directory === canonical }
+    const unscanned = roots.find(root => !this.application.roots.has(root.id))
+    return { status: unscanned ? 'not-scanned' : 'not-found', rootId: (unscanned ?? roots[0]).id }
   }
   readme(principal: Principal, projectId: string, query: { cursor?: string; maxBytes?: number }) {
     if (!principal.discloseContent) throw new McpFailure('CAPABILITY_DISABLED', 'README content disclosure is disabled.')

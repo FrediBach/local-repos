@@ -644,6 +644,10 @@ working directory and the client-file environment variable set.
 Begin with `local_repos_list_roots`, then `local_repos_scan_root` using a returned
 root ID and a unique `requestId`. Poll `local_repos_get_operation`, retrieve its
 result, and use `local_repos_list_projects` / `local_repos_get_project` for context.
+Tools that already know a local path can call `local_repos_resolve_path` with it
+to get the project ID without enabling `disclosePaths`. Open a project in the UI
+with `http://127.0.0.1:5180/?project=<id>`; this works for workspaces connected
+through the helper.
 Scanning is metadata-only. Cached report reads never trigger analysis. Daily Git
 summaries accept explicit UTC start/end instants for a 22–26 hour calendar day;
 Git inspection never fetches, commits, or pushes.
@@ -711,6 +715,15 @@ disclosure beside the directory sync and watcher status (wrapping on narrow scre
 Open it for guidance, then use **Run checks** to refresh the relevant reports; explicit helper invalidations
 remove stale reports from the browser cache. Browser-directory and hosted modes
 are unaffected.
+
+### Use with bb
+
+[`integrations/bb`](integrations/bb) is a [bb](https://getbb.app/) plugin. It
+adds a Local Repos tab beside each bb thread whose checkout Local Repos knows.
+The tab shows Git, dev-server, report, finding, and script information for that
+checkout. The plugin connects as a dedicated MCP client, so set up MCP access
+above first. Installation and credential steps are in the
+[plugin README](integrations/bb/README.md).
 
 ## Architecture
 

@@ -83,6 +83,10 @@ export const operationRow = z.discriminatedUnion('kind', [
 export const operationResult = z.object({ operation, rows: page(operationRow), pollingIntervalMs: z.number() })
 export const finding = z.object({ id: text, projectId: id, kind: z.enum(['security', 'outdated', 'reactDoctor']), title: text, description: text, priority: z.enum(['critical', 'high']), scannedAt: text, findingKeys: z.array(text), findingKeysOmitted: z.number() })
 export const findings = z.object({ rows: page(finding), dismissalsAvailable: z.literal(false), scoringPolicy: text })
+export const resolvedPath = z.discriminatedUnion('status', [
+  z.object({ status: z.literal('matched'), projectId: id, rootId: root, relativePath: text, exact: z.boolean() }),
+  z.object({ status: z.enum(['not-scanned', 'not-found']), rootId: root }),
+])
 export const serverInfo = z.object({ appVersion: text, schemaVersion: z.literal(1), protocols: z.array(text), helperInstanceId: text, platform: text, capabilities: z.array(text), supportedChecks: z.array(text), limits: z.object({ pageSize: z.number(), responseBytes: z.number(), readmeBytes: z.number(), imageBytes: z.number(), logBytes: z.number(), logSnapshotBytes: z.number(), maintenancePlanBytes: z.number(), maintenancePlansPerClient: z.number(), maintenancePlansPerHelper: z.number(), maintenancePlanTtlMs: z.number() }), stateLifetime: text, browserDataAvailable: z.literal(false), contentDisclosure: z.boolean(), pathDisclosure: z.boolean() })
 export const envelope = <T extends z.ZodType>(data: T) => {
   const base = { schemaVersion: z.literal(1), helperInstanceId: text, revision: z.number().int(), observedAt: text, warnings: z.array(warning) }

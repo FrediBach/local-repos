@@ -1,6 +1,11 @@
 # bb plugin plan
 
-Status: proposed on 2026-12-02. Nothing in this document is implemented yet.
+Status: phases 0–2 implemented on 2026-12-02: `resolve_path`, `/?project=<id>` links,
+and the read-only tab with detection, the connection check, worktree fallback, and
+Local Repos styling. They are not yet verified in a running bb. Actions (phase 3)
+and later phases remain planned. The plugin ships without a `skills/` entry
+because it has no CLI commands for agents. See the
+[plugin README](../../integrations/bb/README.md) for current behavior.
 It was written against bb's `main` branch at `1db0e6e` and `@get-bb/plugin-sdk`
 0.6.216. bb's plugin APIs are mostly `experimental_`, so check them again
 against the installed SDK before each phase.

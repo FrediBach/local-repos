@@ -63,6 +63,7 @@ starting the helper separately.
 | [server/runtime.ts](../server/runtime.ts) | Process lifecycle, previews, maintenance coordination, and application opening. |
 | [server](../server) feature modules | Git queries, package tools, storage, script validation, and preview rendering. |
 | [config/site.ts](../config/site.ts), [vite.config.ts](../vite.config.ts), [vercel.json](../vercel.json) | Build metadata, PWA, local proxy, and static hosting. |
+| [integrations/bb](../integrations/bb) | Separately installed bb plugin that reads the helper over authenticated MCP; see the [plugin README](../integrations/bb/README.md). |
 | [scripts](../scripts), [design](../design), [public](../public) | App/development launchers, brand asset sources, and committed public assets. |
 
 ## Data and operation flow
