@@ -1,10 +1,13 @@
 import { lstat, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises'
+import { createRequire } from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { unusedProject, type KnipRunner } from './package-unused'
 import type { RegisteredProject } from './scanner'
 
+const require = createRequire(import.meta.url)
+const knipVersion: string = require(path.resolve(path.dirname(require.resolve('knip')), '..', 'package.json')).version
 let directory: string
 beforeEach(async () => { directory = await mkdtemp(path.join(os.tmpdir(), 'local-repos-knip-test-')) })
 afterEach(async () => { await rm(directory, { recursive: true, force: true }) })
@@ -36,7 +39,7 @@ describe('Knip reports', () => {
     const project = await entry()
     const runner = runnerFor({ issues: [row()] })
     const report = await unusedProject(project, runner)
-    expect(report).toMatchObject({ knipVersion: '6.40.0', findings: [
+    expect(report).toMatchObject({ knipVersion, findings: [
       { name: 'unused', version: '^1.0.0', kind: 'dependencies', line: 5 },
       { name: 'dev-unused', version: '~2.0.0', kind: 'devDependencies', line: 8 },
     ] })

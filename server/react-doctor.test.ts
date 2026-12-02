@@ -1,16 +1,19 @@
 import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises'
+import { createRequire } from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { reactDoctorProject, type ReactDoctorRunner } from './react-doctor'
 import type { RegisteredProject } from './scanner'
 
+const require = createRequire(import.meta.url)
+const doctorVersion: string = require(path.resolve(path.dirname(require.resolve('react-doctor')), '..', 'package.json')).version
 let directory: string
 beforeEach(async () => { directory = await realpath(await mkdtemp(path.join(os.tmpdir(), 'local-repos-doctor-test-'))) })
 afterEach(async () => { await rm(directory, { recursive: true, force: true }) })
 const finding = { filePath: 'src/App.tsx', line: 5, column: 4, plugin: 'react-doctor', rule: 'alt-text', severity: 'error', message: 'Add alt text.', help: 'Describe the image.', category: 'Accessibility' }
 const reportFor = (projectDirectory: string, findings = [finding]) => ({
-  schemaVersion: 3, version: '0.9.17', mode: 'full', ok: true, error: null, reactDetected: true,
+  schemaVersion: 3, version: doctorVersion, mode: 'full', ok: true, error: null, reactDetected: true,
   projects: [{ directory: projectDirectory, diagnostics: findings, score: { score: 92, label: 'Great' }, skippedChecks: [] as string[], analyzedFiles: ['src/App.tsx'], analyzedFileCount: 1, scannedFileCount: 1, complete: true }],
   diagnostics: findings,
   summary: { score: 92 as number | null, scoreLabel: 'Great' as string | null, errorCount: findings.length, warningCount: 0, totalDiagnosticCount: findings.length },
@@ -40,7 +43,7 @@ describe('React Doctor scanning', () => {
   it('runs the installed CLI with full-project scope, bounded output and selected workspace', async () => {
     const project = await entry()
     const runner = runnerFor(reportFor(directory))
-    expect(await reactDoctorProject(project, runner)).toMatchObject({ version: '0.9.17', score: 92, label: 'Great', findings: [finding] })
+    expect(await reactDoctorProject(project, runner)).toMatchObject({ version: doctorVersion, score: 92, label: 'Great', findings: [finding] })
     expect(runner).toHaveBeenCalledWith(process.execPath, [expect.stringContaining('/react-doctor/bin/react-doctor.js'), directory, '--project', '.', '--json', '--json-compact', '--scope', 'full', '--lint', '--dead-code', '--warnings', '--blocking', 'none', '--no-supply-chain', '--no-cache', '--yes'], expect.objectContaining({ cwd: directory, shell: false, timeout: 120_000, maxBuffer: 8 * 1024 * 1024 }))
   })
 
